@@ -1,0 +1,21 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Adventure Toolkit",
+	"Description": "Author and preview branching dialogue with optional 3D shots.",
+	"Category": "Gameplay",
+	"CanContainContent": false,
+	"Modules": [
+		{
+			"Name": "AdventureToolkit",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "AdventureToolkitEditor",
+			"Type": "Editor",
+			"LoadingPhase": "Default"
+		}
+	]
+}

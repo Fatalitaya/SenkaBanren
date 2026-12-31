@@ -1,0 +1,22 @@
+{
+	"FileVersion": 3,
+	"Version": 1,
+	"VersionName": "0.1.0",
+	"FriendlyName": "Full Body Rig",
+	"Description": "Drive baked joint correctives and skin indentations on native skeletal meshes.",
+	"Category": "Animation",
+	"CanContainContent": false,
+	"Plugins": [
+		{
+			"Name": "ProceduralMeshComponent",
+			"Enabled": true
+		}
+	],
+	"Modules": [
+		{
+			"Name": "FullBodyRig",
+			"Type": "Runtime",
+			"LoadingPhase": "Default"
+		}
+	]
+}

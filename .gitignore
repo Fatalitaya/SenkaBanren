@@ -1,0 +1,47 @@
+# Unreal output, including project plugins
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+*.VC.db
+*.opensdf
+*.sdf
+*.suo
+*.user
+*.pdb
+
+# Local editor settings and generated workspaces
+/.codex/
+/Config/DefaultEditorPerProjectUserSettings.ini
+.vs/
+.vscode/
+.idea/
+/.vsconfig
+/.editorconfig
+/shadertoolsconfig.json
+*.sln
+*.slnx
+*.sln.DotSettings.user
+*.vcxproj*
+*.code-workspace
+*.xcodeproj/
+*.xcworkspace/
+*.uprojectdirs
+/Config/User*.ini
+/Content/Developers/
+/Content/Collections/
+
+# Local exports, private credentials and OS metadata
+*.blend[0-9]*
+__pycache__/
+*.pyc
+*.log
+*.tmp
+*.bak
+*.pfx
+*.keystore
+.env
+.env.*
+.DS_Store
+Thumbs.db
+Desktop.ini

@@ -1,0 +1,4 @@
+[submodule "Plugins/TonemapperSwithcer"]
+	path = Plugins/TonemapperSwithcer
+	url = https://github.com/Fatalitaya/TonemapperSwitcher.git
+	branch = 5.9.0
