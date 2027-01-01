@@ -230,7 +230,7 @@ void AAdventurePlayerController::Open(EAdventureScreen Target)
 		Resolutions.AddUnique(Draft.Resolution);
 		Tab = 0;
 	}
-	if (Target == EAdventureScreen::Save || Target == EAdventureScreen::Load)
+	if (Screen != EAdventureScreen::Video && (Target == EAdventureScreen::Save || Target == EAdventureScreen::Load))
 	{
 		Category = EAdventureRecordType::Manual;
 		Page = 0;
@@ -286,7 +286,7 @@ void AAdventurePlayerController::Back()
 	case EAdventureScreen::Prompt:
 		DismissPrompt();
 		return;
-	case EAdventureScreen::Video: Library->ConfirmDisplay(false); break;
+	case EAdventureScreen::Video: Library->ConfirmDisplay(false); ReturnFromPreview(); return;
 	case EAdventureScreen::Settings:
 		Listening = INDEX_NONE;
 		Library->StopPreview();

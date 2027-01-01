@@ -261,7 +261,7 @@ void AAdventurePlayerController::FinishSettings()
 		Open(EAdventureScreen::Restart);
 		return;
 	}
-	Open(Origin);
+	ReturnFromPreview();
 	if (Library->IsRestartPending()) Toast(TEXT("已保存，下次独立启动游戏时生效"));
 	else if (Library->Notice.IsEmpty()) Toast(TEXT("设置已应用"));
 }

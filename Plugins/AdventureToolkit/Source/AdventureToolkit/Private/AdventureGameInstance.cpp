@@ -1,6 +1,8 @@
 #include "AdventureGameInstance.h"
 
 #include "AdventureChapter.h"
+#include "AdventureSaveSubsystem.h"
+#include "AdventureStorySubsystem.h"
 #include "Engine/GameViewportClient.h"
 #include "Engine/World.h"
 #include "Framework/Application/SlateApplication.h"
@@ -29,6 +31,7 @@ void UAdventureGameInstance::Shutdown()
 void UAdventureGameInstance::BeforeMapLoad(const FWorldContext& Context, const FString&)
 {
 	if (&Context != GetWorldContext()) return;
+	if (auto* Library = GetSubsystem<UAdventureSaveSubsystem>()) Library->Flush();
 	// A second travel can start before the first destination has drawn.
 	if (auto* View = PendingViewport.Get()) View->OnEndDraw().RemoveAll(this);
 	PendingViewport.Reset();
@@ -94,7 +97,12 @@ void UAdventureGameInstance::ShowLoadingScreen()
 	if (!View || !FApp::CanEverRender() || !FSlateApplication::IsInitialized() || MovieFinishedHandle.IsValid()) return;
 
 	if (LoadingScreen) View->RemoveViewportWidgetContent(LoadingScreen.ToSharedRef());
-	else LoadingScreen = SNew(SAdventureLoadingScreen, Chapter ? Chapter->Title : FText::GetEmpty(), LoadingText);
+	else
+	{
+		const auto* Journey = GetSubsystem<UAdventureStorySubsystem>();
+		const auto* Book = Journey ? Journey->LoadingChapter() : Chapter.Get();
+		LoadingScreen = SNew(SAdventureLoadingScreen, Book ? Book->Title : FText::GetEmpty(), LoadingText);
+	}
 
 	auto* Player = IsMoviePlayerEnabled() ? GetMoviePlayer() : nullptr;
 	if (Player && Player->IsInitialized() && !Player->IsMovieCurrentlyPlaying() && !Player->LoadingScreenIsPrepared())

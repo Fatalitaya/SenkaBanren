@@ -179,9 +179,16 @@ void AAdventurePlayerController::ToggleFullscreen()
 	Values.Mode = Values.Mode == 2 ? 1 : 2;
 	if (Library->ApplySettings(Values))
 	{
-		Origin = Screen;
+		PreviewReturn = Screen;
 		Open(EAdventureScreen::Video);
 	}
+}
+
+void AAdventurePlayerController::ReturnFromPreview()
+{
+	const auto Target = PreviewReturn.Get(Origin);
+	PreviewReturn.Reset();
+	Open(Target);
 }
 
 void AAdventurePlayerController::Press(EAdventureKey Key)
@@ -302,7 +309,7 @@ void AAdventurePlayerController::PlayerTick(float DeltaTime)
 		if (!Time)
 		{
 			Library->ConfirmDisplay(false);
-			Open(Origin);
+			ReturnFromPreview();
 		}
 		else Menu->Kicker->SetText(FText::FromString(FString::Printf(TEXT("将在 %d 秒后恢复"),Time)));
 	}

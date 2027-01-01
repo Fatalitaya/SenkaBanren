@@ -1,61 +1,20 @@
 #include "AdventureSaveSubsystem.h"
 #include "AdventureGameInstance.h"
-#include "Components/AudioComponent.h"
+#include "AdventureSaveCodec.h"
+#include "AdventureSettingsSubsystem.h"
+#include "AdventureStorySubsystem.h"
 #include "Engine/GameViewportClient.h"
-#include "GameFramework/GameUserSettings.h"
 #include "ImageUtils.h"
-#include "Kismet/GameplayStatics.h"
 #include "LevelSequencePlayer.h"
-#include "Sound/SoundClass.h"
-#include "Sound/SoundMix.h"
 #include "Sound/SoundBase.h"
 #include "UnrealClient.h"
 #include "RHI.h"
 #include "PipelineStateCache.h"
 #include "MovieScene.h"
-#include "PlatformFeatures.h"
-#include "SaveGameSystem.h"
-#include "Serialization/MemoryReader.h"
-#include "Serialization/ObjectAndNameAsStringProxyArchive.h"
 
 namespace
 {
-	// Validate the complete byte stream before UE deserializes strings, arrays or class names.
-	bool Encode(USaveGame* Object, TArray<uint8>& Data)
-	{
-		if (!UGameplayStatics::SaveGameToMemory(Object,Data)) return false;
-		const uint32 Checksum = FCrc::MemCrc32(Data.GetData(),Data.Num());
-		Data.Append(reinterpret_cast<const uint8*>(&Checksum),sizeof(Checksum));
-		return true;
-	}
-
-	template<class T>
-	T* Decode(const FString& Name)
-	{
-		TArray<uint8> Data;
-		if (!UGameplayStatics::LoadDataFromSlot(Data,Name,0) || Data.Num() <= sizeof(uint32)) return nullptr;
-		uint32 Checksum;
-		FMemory::Memcpy(&Checksum,Data.GetData()+Data.Num()-sizeof(Checksum),sizeof(Checksum));
-		Data.SetNum(Data.Num()-sizeof(Checksum),EAllowShrinking::No);
-		if (Checksum != FCrc::MemCrc32(Data.GetData(),Data.Num())) return nullptr;
-		// The slot determines its type. Loading by the class name embedded in a UE header
-		// fails when an earlier build put the class in a now-removed game module.
-		FMemoryReader Reader = UGameplayStatics::StripSaveGameHeader(Data);
-		if (Reader.IsError()) return nullptr;
-		auto* Object = NewObject<T>();
-		FObjectAndNameAsStringProxyArchive Archive(Reader,true);
-		Object->Serialize(Archive);
-		return Archive.IsError() ? nullptr : Object;
-	}
-
-	bool SaveProfile(USaveGame* Object,const FString& Name)
-	{
-		TArray<uint8> Data;
-		auto* System = IPlatformFeaturesModule::Get().GetSaveGameSystem();
-		return System && Encode(Object,Data) && System->SaveGame(false,*Name,0,Data);
-	}
-
-	constexpr int32 RecordVersion = 1;
+	constexpr int32 RecordVersion = 2;
 	constexpr EAdventureRecordType Types[] = {EAdventureRecordType::Manual,EAdventureRecordType::Quick,EAdventureRecordType::Auto};
 }
 
@@ -68,46 +27,20 @@ void UAdventureSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 {
 	Super::Initialize(Collection);
 	Game = CastChecked<UAdventureGameInstance>(GetGameInstance());
-	Chapter = Game->Chapter;
+	Journey = Collection.InitializeDependency<UAdventureStorySubsystem>();
+	Options = Collection.InitializeDependency<UAdventureSettingsSubsystem>();
+	Options->Load(this);
 	ProfileName = Game->SlotPrefix + TEXT("_Progress");
-	if (UGameplayStatics::DoesSaveGameExist(ProfileName,0)) Progress = Decode<UAdventureProgress>(ProfileName);
-	if (!Progress) Progress = NewObject<UAdventureProgress>(this);
-	const auto* User = UGameplayStatics::DoesSaveGameExist(Game->PreferencesSlot,0) ? Decode<UAdventurePreferences>(Game->PreferencesSlot) : nullptr;
-	bHasPreferences = User && User->Settings.IsValid();
-	if (bHasPreferences) Settings = User->Settings;
-	const auto* Film = Game->Sequence.Get();
-	if (const auto* Scene = Film ? Film->GetMovieScene() : nullptr)
-	{
-		const auto Range = Scene->GetPlaybackRange();
-		FirstFrame = FFrameRate::TransformTime(Range.GetLowerBoundValue(),Scene->GetTickResolution(),Scene->GetDisplayRate()).AsDecimal();
-		EndFrame = FFrameRate::TransformTime(Range.GetUpperBoundValue(),Scene->GetTickResolution(),Scene->GetDisplayRate()).AsDecimal();
-	}
-	Settings.ReadVideo();
-	// Compare only the preference that started this process. A later switch may be deferred.
-	const TCHAR* Args = FCommandLine::Get();
-	bLumenUnavailable = !GIsEditor && Settings.bUseLumenRT && !FAdventureSettings::SupportsLumen() &&
-		!FParse::Param(Args,TEXT("dx11")) && !FParse::Param(Args,TEXT("d3d11")) && !FParse::Param(Args,TEXT("nullrhi"));
-	Settings.ApplyBlur();
+	SnapshotName = Game->SlotPrefix + TEXT("_Checkpoints");
+	LoadProfiles();
+	SelectChapter(Journey->FirstChapter());
 	for (auto Type : Types)
 		for (int32 I = 0; I < Count(Type); ++I) ReadSlot(Type,I);
 }
 
-bool UAdventureSaveSubsystem::ApplyRendererFallback()
-{
-	// Wait until BeginPlay. During Initialize the engine still skips scalability changes.
-	if (!bLumenUnavailable || !Settings.bUseLumenRT) return false;
-	Settings.SetRenderPath(false);
-	const bool bSaved = Settings.CommitVideo();
-	bRestartPending = bSaved && Settings.NeedsRestart();
-	Notice = bSaved ? TEXT("硬件光追不可用，已改用低画质") : TEXT("硬件光追不可用，低画质设置保存失败");
-	return bRestartPending;
-}
-
 void UAdventureSaveSubsystem::Deinitialize()
 {
-	FTSTicker::GetCoreTicker().RemoveTicker(DisplayTimer);
-	if (Deadline > 0) Settings.ApplyDisplay();
-	if (bMixActive) UGameplayStatics::PopSoundMixModifier(this, Game->VolumeMix);
+	Flush();
 	Super::Deinitialize();
 }
 
@@ -127,15 +60,6 @@ FString UAdventureSaveSubsystem::SlotName(EAdventureRecordType Type, int32 Index
 	return FString::Printf(TEXT("%s_%d_%02d"), *Game->SlotPrefix, int32(Type), Index+1);
 }
 
-bool UAdventureSaveSubsystem::Compatible(const FAdventureState& State) const
-{
-	return Chapter && State.Chapter == Chapter->GetChapterId() && Chapter->Beats.Contains(State.Node)
-		&& Chapter->InitialVariables.Num() == State.Variables.Num() && Chapter->ValidVariables(State.Variables)
-		&& State.bHasSequence == bool(Game->Sequence)
-		&& (!State.bHasSequence || (FMath::IsFinite(State.Frame) && State.Frame >= FirstFrame && State.Frame < EndFrame))
-		&& FMath::IsFinite(State.PlaySeconds) && State.PlaySeconds >= 0 && State.History.Num() <= 200;
-}
-
 void UAdventureSaveSubsystem::ReadSlot(EAdventureRecordType Type, int32 Index)
 {
 	const FString Name = SlotName(Type,Index);
@@ -144,10 +68,10 @@ void UAdventureSaveSubsystem::ReadSlot(EAdventureRecordType Type, int32 Index)
 	Info.Index = Index;
 	if (!UGameplayStatics::DoesSaveGameExist(Name,0)) return;
 	Info.bExists = true;
-	const auto* Record = Decode<UAdventureRecord>(Name);
+	auto* Record = AdventureSave::Decode<UAdventureRecord>(Name);
 	if (!Record || !Record->Slot.bExists || Record->Slot.Index != Index || Record->Slot.Type != Type)
 		Info.Error = TEXT("存档损坏");
-	else if (Record->Version != RecordVersion || !Compatible(Record->Slot.State))
+	else if (!Compatible(Record->Slot.State,Record->Version))
 		Info.Error = TEXT("存档版本或章节不兼容");
 	else Info = Record->Slot;
 }
@@ -199,28 +123,38 @@ bool UAdventureSaveSubsystem::ContinueGame()
 
 void UAdventureSaveSubsystem::NewGame()
 {
-	Resume = {};
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this,Game->StoryMap);
+	Journey->NewGame();
+}
+
+bool UAdventureSaveSubsystem::IsReplaying() const
+{
+	return Journey->IsReplaying();
 }
 
 bool UAdventureSaveSubsystem::Replay(FName Node)
 {
-	const auto* State = Progress->Routes.Find(Node);
-	if (!State || State->Node != Node || !Compatible(*State) || IsSaving()) return false;
-	Resume = *State;
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this,Game->StoryMap);
-	return true;
+	const auto Entries = SnapshotsFor(Chapter->GetChapterId(), Node);
+	return !Entries.IsEmpty() && ReplayCheckpoint(Entries[0]);
+}
+
+bool UAdventureSaveSubsystem::ReplayCheckpoint(int32 Index)
+{
+	if (IsSaving() || !Archive->Checkpoints.IsValidIndex(Index)) return false;
+	FAdventureState State = Archive->Checkpoints[Index].Snapshot;
+	if (!Compatible(State, RecordVersion)) return false;
+	State.RunId = FGuid::NewGuid();
+	return Journey->Travel(State, true);
 }
 
 bool UAdventureSaveSubsystem::LoadSlot(EAdventureRecordType Type, int32 Index)
 {
 	if (!Find(Type,Index) || IsSaving()) return false;
 	ReadSlot(Type,Index);
-	const auto* Slot = Find(Type,Index);
-	if (!Slot->Valid()) return false;
-	Resume = Slot->State;
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this,Game->StoryMap);
-	return true;
+	auto& Slot = Slots.FindChecked(SlotName(Type,Index));
+	if (!Slot.Valid()) return false;
+	if (Journey->Travel(Slot.State, false)) return true;
+	Slot.Error = TEXT("场景不可用");
+	return false;
 }
 
 bool UAdventureSaveSubsystem::DeleteSlot(EAdventureRecordType Type, int32 Index)
@@ -232,53 +166,68 @@ bool UAdventureSaveSubsystem::DeleteSlot(EAdventureRecordType Type, int32 Index)
 
 bool UAdventureSaveSubsystem::StartStory(APlayerController* Controller, UAdventurePlayerComponent* Player, ULevelSequencePlayer* Sequence)
 {
-	if (!Player || !Chapter || (Game->Sequence && !Sequence)) return false;
+	if (!Player || !Chapter) return false;
 	Story = Player;
 	Story->ReadNodes = Progress->Read;
 	Story->OnBeatChanged.AddUniqueDynamic(this,&UAdventureSaveSubsystem::Entered);
 	Story->OnLineRead.AddUniqueDynamic(this,&UAdventureSaveSubsystem::ReadLine);
 	ApplyReading();
-	if (!Resume.Node.IsNone())
-	{
-		FAdventureState State = MoveTemp(Resume);
-		Resume = {};
-		return Story->RestoreNode(Controller,Chapter,Sequence,State);
-	}
-	if (!Story->ShowDialogue(Controller,Chapter,Sequence)) return false;
-	if (Game->OpeningSound) UGameplayStatics::PlaySound2D(this,Game->OpeningSound);
-	return true;
+	return Journey->Start(Controller, Player, Sequence, Chapter);
 }
 
 void UAdventureSaveSubsystem::ReadLine()
 {
 	if (Progress->Read.Contains(Story->CurrentBeat)) return;
 	Progress->Read.Add(Story->CurrentBeat);
-	if (!SaveProfile(Progress,ProfileName)) Notice = TEXT("已读进度保存失败");
+	Progress->Chapters.FindOrAdd(Chapter->GetChapterId()).Read.Add(Story->CurrentBeat);
+	ScheduleFlush();
 }
 
 void UAdventureSaveSubsystem::Entered(FName Node, const FAdventureBeat& Beat)
 {
+	auto& View = Progress->Chapters.FindOrAdd(Chapter->GetChapterId());
+	View.Seen.Add(Node);
 	Progress->Seen.Add(Node);
 	const auto& Path = Story->GetState().Traversed;
-	if (!Path.IsEmpty()) Progress->Traversed.AddUnique(Path.Last());
-	if (Beat.IsEnding()) Progress->Endings.Add(Node);
+	if (!Path.IsEmpty())
+	{
+		View.Traversed.AddUnique(Path.Last());
+		Progress->Traversed.AddUnique(Path.Last());
+	}
+	const bool bResult = Beat.IsEnding() && Beat.Exit != EAdventureExit::SceneExit;
+	if (bResult)
+	{
+		View.Endings.Add(Node);
+		Progress->Endings.Add(Node);
+	}
 	const bool bAutoSave = Node == Chapter->Entry || Beat.bCheckpoint || !Beat.Choices.IsEmpty();
-	if (bAutoSave || Beat.IsEnding()) Progress->Routes.Add(Node,Story->ExportState());
-	if (!SaveProfile(Progress,ProfileName)) Notice = TEXT("路线进度保存失败");
-	if (bAutoSave) SaveSlot(EAdventureRecordType::Auto);
+	if (bAutoSave || bResult)
+	{
+		const auto State = Story->ExportState();
+		AddCheckpoint(State);
+		Progress->Routes.Add(Node, State);
+	}
+	ScheduleFlush(bAutoSave || bResult);
+	if (bAutoSave && !IsReplaying()) SaveSlot(EAdventureRecordType::Auto);
 }
 
 bool UAdventureSaveSubsystem::SaveSlot(EAdventureRecordType Type, int32 Index, bool bOverwrite)
 {
 	if (!IsValid(Story) || Story->CurrentBeat.IsNone() || !Count(Type)) return false;
+	if (IsReplaying() && Type != EAdventureRecordType::Manual) return false;
 	if (Type != EAdventureRecordType::Manual)
 	{
 		int32 Last = Latest(Type);
 		for (const auto& Item : Pending) if (Item->Slot.Type == Type) Last = Item->Slot.Index;
-		Index = (Last+1) % Count(Type);
+		for (int32 Offset = 1; Offset <= Count(Type); ++Offset)
+		{
+			Index = (Last+Offset) % Count(Type);
+			const auto* Candidate = Find(Type, Index);
+			if (!Candidate->bExists || Candidate->Valid()) break;
+		}
 	}
 	const FAdventureSlot* Existing = Find(Type,Index);
-	if (!Existing || (Type == EAdventureRecordType::Manual && (IsSaving() || (Existing->bExists && !bOverwrite)))) return false;
+	if (!Existing || (Existing->bExists && (!Existing->Valid() || IsReplaying())) || (Type == EAdventureRecordType::Manual && (IsSaving() || (Existing->bExists && !bOverwrite)))) return false;
 	auto* Record = NewObject<UAdventureRecord>(this);
 	Record->Version = RecordVersion;
 	auto& Slot = Record->Slot;
@@ -286,6 +235,7 @@ bool UAdventureSaveSubsystem::SaveSlot(EAdventureRecordType Type, int32 Index, b
 	Slot.Index = Index;
 	Slot.SavedAt = FDateTime::UtcNow();
 	Slot.State = Story->ExportState();
+	if (!Compatible(Slot.State, RecordVersion)) return false;
 	Slot.Title = Chapter->Title.ToString();
 	Slot.Line = Chapter->Beats.FindChecked(Slot.State.Node).Line.ToString();
 	Slot.bExists = true;
@@ -295,7 +245,7 @@ bool UAdventureSaveSubsystem::SaveSlot(EAdventureRecordType Type, int32 Index, b
 	{
 		if (!View->OnDrawn().IsBoundToObject(this)) View->OnDrawn().AddUObject(this,&UAdventureSaveSubsystem::Capture);
 	}
-	else WriteNext();
+	else WritePending();
 	return true;
 }
 
@@ -319,140 +269,51 @@ void UAdventureSaveSubsystem::Capture()
 		FImageUtils::ThumbnailCompressImageArray(256,144,Small,Bytes);
 		for (auto& Item : Pending) if (Item->Slot.Thumbnail.IsEmpty()) Item->Slot.Thumbnail = Bytes;
 	}
-	WriteNext();
+	WritePending();
 }
 
-void UAdventureSaveSubsystem::WriteNext()
+void UAdventureSaveSubsystem::WritePending()
 {
-	if (bWriting || Pending.IsEmpty()) return;
-	if (auto* Client = GetWorld()->GetGameViewport(); Client && Client->OnDrawn().IsBoundToObject(this)) return;
-	bWriting = true;
-	auto* Record = Pending[0].Get();
-	const FString Name = SlotName(Record->Slot.Type,Record->Slot.Index);
-	auto* System = IPlatformFeaturesModule::Get().GetSaveGameSystem();
-	auto Bytes = MakeShared<TArray<uint8>>();
-	if (!System || !Encode(Record,*Bytes))
+	// Travel can drain the same queue without waiting for another viewport draw.
+	while (!Pending.IsEmpty())
 	{
-		Complete(Name,false);
-		return;
-	}
-	System->SaveGameAsync(false,*Name,FPlatformMisc::GetPlatformUserForUserIndex(0),Bytes,
-		[Weak = MakeWeakObjectPtr(this)](const FString& Slot, FPlatformUserId, bool bSuccess)
+		auto* Record = Pending[0].Get();
+		const auto& Result = Record->Slot;
+		const FString Name = SlotName(Result.Type,Result.Index);
+		const bool bSuccess = AdventureSave::SaveProfile(Record,Name);
+		Pending.RemoveAt(0);
+		if (bSuccess)
 		{
-			if (Weak.IsValid()) Weak->Complete(Slot,bSuccess);
-		});
+			Slots.Add(Name,Result);
+			if (Result.Type == EAdventureRecordType::Manual) Journey->Promote(Result.State.RunId);
+		}
+		else ReadSlot(Result.Type,Result.Index);
+		OnSaved.Broadcast(Result.Type,Result.Index,bSuccess);
+	}
 }
 
-void UAdventureSaveSubsystem::Complete(const FString& Name, bool bSuccess)
+void UAdventureSaveSubsystem::Flush()
 {
-	const FAdventureSlot Result = Pending[0]->Slot;
-	Pending.RemoveAt(0);
-	bWriting = false;
-	if (bSuccess) Slots.Add(Name,Result);
-	else ReadSlot(Result.Type,Result.Index);
-	OnSaved.Broadcast(Result.Type,Result.Index,bSuccess);
-	WriteNext();
+	if (auto* View = Game->GetGameViewportClient()) View->OnDrawn().RemoveAll(this);
+	WritePending();
+	FTSTicker::GetCoreTicker().RemoveTicker(FlushTimer);
+	FlushTimer.Reset();
+	FlushProfiles();
 }
+
 void UAdventureSaveSubsystem::ApplyReading() const
 {
 	if (IsValid(Story)) Story->ConfigureReading(Settings.Speed,Settings.AutoDelay,Settings.bReadOnly,Settings.Font*.01f,Settings.Opacity*.01f);
 }
 
-void UAdventureSaveSubsystem::Mix(const FAdventureSettings& Values, int32 Preview)
-{
-	auto* Levels = Game->VolumeMix.Get();
-	if (!Levels || !GetWorld()) return;
-	if (!bMixActive)
-	{
-		UGameplayStatics::PushSoundMixModifier(this,Levels);
-		bMixActive = true;
-	}
-	for (int32 I=0; I<Values.Volumes.Num(); ++I)
-	{
-		auto* Channel = Game->SoundClasses.FindRef(EAdventureAudioBus(I)).Get();
-		if (!Channel) continue;
-		const float Gain = Values.Muted[I] ? 0 : Values.Volumes[I]*.01f;
-		UGameplayStatics::SetSoundMixClassOverride(this,Levels,Channel,Gain,1,.04f,I==0);
-	}
-	if (!Game->PreviewSound || !Values.Volumes.IsValidIndex(Preview)) return;
-	auto* Bus = Game->SoundClasses.FindRef(EAdventureAudioBus(Preview)).Get();
-	if (!Bus) return;
-	if (IsValid(Sample) && Sample->IsPlaying() && Sample->SoundClassOverride == Bus) return;
-	StopPreview();
-	Sample = UGameplayStatics::CreateSound2D(this,Game->PreviewSound);
-	if (Sample)
-	{
-		Sample->SoundClassOverride = Bus;
-		Sample->Play();
-	}
-}
-
-void UAdventureSaveSubsystem::StopPreview()
-{
-	if (IsValid(Sample)) Sample->Stop();
-	Sample = nullptr;
-}
-
-FAdventureSettings UAdventureSaveSubsystem::Defaults() const
-{
-	FAdventureSettings Result;
-	Result.DefaultVideo();
-	return Result;
-}
-
-bool UAdventureSaveSubsystem::ApplySettings(const FAdventureSettings& Values)
-{
-	if (Deadline || !Values.IsValid()) return false;
-	StopPreview();
-	if (Values.Mode == Settings.Mode && Values.Resolution == Settings.Resolution)
-	{
-		Commit(Values);
-		return true;
-	}
-	Proposed = Values;
-	Proposed.ApplyDisplay();
-	Deadline = FPlatformTime::Seconds()+15;
-	DisplayTimer = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this,[this](float)
-	{
-		if (SecondsLeft() > 0) return true;
-		ConfirmDisplay(false);
-		return false;
-	}));
-	return true;
-}
-
-int32 UAdventureSaveSubsystem::SecondsLeft() const
-{
-	return Deadline > 0 ? FMath::Max(0,FMath::CeilToInt(Deadline-FPlatformTime::Seconds())) : 0;
-}
-
-void UAdventureSaveSubsystem::ConfirmDisplay(bool bKeep)
-{
-	if (!Deadline) return;
-	Deadline = 0;
-	FTSTicker::GetCoreTicker().RemoveTicker(DisplayTimer);
-	if (bKeep) Commit(Proposed);
-	else
-	{
-		Settings.ApplyDisplay();
-		Mix(Settings);
-		Notice = TEXT("已恢复原显示设置");
-	}
-}
-
-void UAdventureSaveSubsystem::Commit(const FAdventureSettings& Values)
-{
-	const bool bChangeRenderer = !bHasPreferences || Settings.bUseLumenRT != Values.bUseLumenRT;
-	Settings = Values;
-	const bool bSavedVideo = Settings.CommitVideo();
-	OnSettingsApplied.Broadcast();
-	Mix(Settings);
-	ApplyReading();
-	auto* Prefs = NewObject<UAdventurePreferences>(this);
-	Prefs->Settings = Settings;
-	// Allow play even if the profile cannot be written. Setup will retry on the next launch.
-	bHasPreferences = true;
-	const bool bSaved = SaveProfile(Prefs,Game->PreferencesSlot) && bSavedVideo;
-	bRestartPending = bSaved && bChangeRenderer && Settings.NeedsRestart();
-	if (!bSaved) Notice = TEXT("设置保存失败");
-}
+// Preserve the original Blueprint and menu entry points.
+void UAdventureSaveSubsystem::Mix(const FAdventureSettings& Values, int32 Preview) { Options->Mix(Values, Preview); }
+void UAdventureSaveSubsystem::StopPreview() { Options->StopPreview(); }
+FAdventureSettings UAdventureSaveSubsystem::Defaults() const { return Options->Defaults(); }
+bool UAdventureSaveSubsystem::ApplySettings(const FAdventureSettings& Values) { return Options->ApplySettings(Values); }
+void UAdventureSaveSubsystem::ConfirmDisplay(bool bKeep) { Options->ConfirmDisplay(bKeep); }
+int32 UAdventureSaveSubsystem::SecondsLeft() const { return Options->SecondsLeft(); }
+bool UAdventureSaveSubsystem::HasPreferences() const { return Options->HasPreferences(); }
+bool UAdventureSaveSubsystem::IsRestartPending() const { return Options->IsRestartPending(); }
+bool UAdventureSaveSubsystem::IsLumenUnavailable() const { return Options->IsLumenUnavailable(); }
+bool UAdventureSaveSubsystem::ApplyRendererFallback() { return Options->ApplyRendererFallback(); }

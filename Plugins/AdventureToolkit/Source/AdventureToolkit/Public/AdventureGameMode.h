@@ -61,6 +61,8 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UAdventureControlWidget>> Items;
 	EAdventureScreen Screen = EAdventureScreen::Title;
 	EAdventureScreen Origin = EAdventureScreen::Title;
+	TOptional<EAdventureScreen> PreviewReturn;
+	void ReturnFromPreview();
 	EAdventureScreen Previous = EAdventureScreen::Title;
 	EAdventureRecordType Category = EAdventureRecordType::Manual;
 	int32 Page = 0;
