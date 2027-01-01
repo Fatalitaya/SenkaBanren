@@ -57,6 +57,7 @@ bool UAdventureChapter::ValidVariables(const TMap<FName, int32>& Values) const
 FAdventureBeat UAdventureChapter::Evaluate(FName Id, const TMap<FName, int32>& Variables) const
 {
 	FAdventureBeat Beat = Beats.FindRef(Id);
+	for (int32 I = 0; I < Beat.Choices.Num(); ++I) Beat.Choices[I].SourceIndex = I;
 	Beat.Choices.RemoveAll([&](const FAdventureChoice& Choice)
 	{
 		return Choice.Conditions.ContainsByPredicate([&](const FAdventureCondition& Test) { return !Test.Matches(Variables); });

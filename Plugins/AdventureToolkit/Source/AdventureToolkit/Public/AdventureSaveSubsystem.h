@@ -41,6 +41,7 @@ class ADVENTURETOOLKIT_API UAdventureProgress : public USaveGame
 public:
 	UPROPERTY(BlueprintReadOnly, Category="Adventure") TSet<FName> Read;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure") TSet<FName> Seen;
+	UPROPERTY(BlueprintReadOnly, Category="Adventure") TArray<FAdventureRouteStep> Traversed;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure") TSet<FName> Endings;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure") TMap<FName, FAdventureState> Routes;
 };
@@ -75,6 +76,10 @@ public:
 	UFUNCTION(BlueprintCallable, Category="Adventure") bool ApplySettings(const FAdventureSettings& Values);
 	UFUNCTION(BlueprintCallable, Category="Adventure") void ConfirmDisplay(bool bKeep);
 	UFUNCTION(BlueprintPure, Category="Adventure") int32 SecondsLeft() const;
+	bool HasPreferences() const { return bHasPreferences; }
+	bool IsRestartPending() const { return bRestartPending; }
+	bool IsLumenUnavailable() const { return bLumenUnavailable; }
+	bool ApplyRendererFallback();
 
 	static int32 Count(EAdventureRecordType Type);
 	FString SlotName(EAdventureRecordType Type, int32 Index) const;
@@ -98,6 +103,9 @@ private:
 	UPROPERTY() TObjectPtr<class UAudioComponent> Sample;
 	FAdventureSettings Proposed;
 	double Deadline = 0;
+	bool bHasPreferences = false;
+	bool bRestartPending = false;
+	bool bLumenUnavailable = false;
 	bool bMixActive = false;
 	bool bWriting = false;
 	UFUNCTION() void Entered(FName Node, const FAdventureBeat& Beat);

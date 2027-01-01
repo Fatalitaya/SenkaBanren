@@ -28,6 +28,7 @@ bool FAdventurePlaybackTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Loop to entry"), Player->Choose(0));
 	TestEqual(TEXT("Entry"), Player->CurrentBeat, Script->Entry);
 	TestTrue(TEXT("Revisit"), Player->Advance());
+	TestEqual(TEXT("A loop retains one copy of each transition"), Player->GetState().Traversed.Num(), 2);
 	TestTrue(TEXT("Take second branch"), Player->Choose(1));
 	FAdventureBeat Beat;
 	TestTrue(TEXT("Read line"), Player->GetCurrentBeat(Beat));
@@ -96,6 +97,7 @@ bool FAdventureStateTest::RunTest(const FString& Parameters)
 	Start.Choices[0].Assignments.Add("Signal",1);
 	Start.Choices.Add({FText::FromString(TEXT("Wait")),TEXT("Relay")});
 	Start.Choices[1].Conditions.Add({TEXT("Signal"),EAdventureComparison::Equal,1});
+	Start.Choices.Swap(0,1);
 	auto& Relay = Script->Beats.Add("Relay");
 	Relay.Next = "Silence";
 	Relay.Branches.Add({{TEXT("Signal"),EAdventureComparison::AtLeast,1},TEXT("Reply")});
@@ -109,7 +111,11 @@ bool FAdventureStateTest::RunTest(const FString& Parameters)
 	const auto Fork = Player->ExportState();
 	TestTrue(TEXT("Select"),Player->Choose(0));
 	const auto Saved = Player->ExportState();
+	TestTrue(TEXT("Shared target retains the original, unfiltered choice"),
+		Saved.Traversed == TArray<FAdventureRouteStep>{{Script->Entry, TEXT("Relay"), 1}});
 	TestTrue(TEXT("Condition"),Player->Advance());
+	TestTrue(TEXT("Records the actual condition result"),
+		Player->GetState().Traversed.Contains(FAdventureRouteStep{TEXT("Relay"), TEXT("Reply"), INDEX_NONE}));
 	TestEqual(TEXT("Conditional target"),Player->CurrentBeat,FName("Reply"));
 	TestTrue(TEXT("Restore"),Player->RestoreNode(nullptr,Script,nullptr,Saved));
 	TestEqual(TEXT("History not duplicated"),Player->GetState().History.Num(),2);
@@ -117,6 +123,7 @@ bool FAdventureStateTest::RunTest(const FString& Parameters)
 	TestTrue(TEXT("Rewind"),Player->RestoreNode(nullptr,Script,nullptr,Fork));
 	TestEqual(TEXT("Rewind variable"),Player->GetState().Variables.FindRef("Signal"),0);
 	TestTrue(TEXT("Rewind decisions"),Player->GetState().Decisions.IsEmpty());
+	TestTrue(TEXT("Rewind route"),Player->GetState().Traversed.IsEmpty());
 	FAdventureState Missing = Fork;
 	Missing.Node = "Unknown";
 	TestFalse(TEXT("Reject stale save"),Player->RestoreNode(nullptr,Script,nullptr,Missing));

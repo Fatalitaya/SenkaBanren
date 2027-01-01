@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Engine/LocalPlayer.h"
 #include "GameFramework/GameMode.h"
 #include "GameFramework/PlayerController.h"
 #include "AdventureSaveSubsystem.h"
@@ -12,7 +13,19 @@ class UInputMappingContext;
 class UInputAction;
 
 UENUM(BlueprintType)
-enum class EAdventureScreen : uint8 { Title, Play, Pause, Save, Load, Routes, History, Settings, Prompt, Video };
+enum class EAdventureScreen : uint8 { Title, Play, Pause, Save, Load, Routes, History, Settings, Prompt, Video, SetupDisplay, SetupQuality, Restart, SetupAspect };
+
+UCLASS()
+class ADVENTURETOOLKIT_API UAdventureLocalPlayer : public ULocalPlayer
+{
+	GENERATED_BODY()
+
+public:
+	virtual bool GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex = INDEX_NONE) const override;
+
+protected:
+	virtual void GetViewPoint(FMinimalViewInfo& OutViewInfo) const override;
+};
 
 UCLASS(Blueprintable)
 class ADVENTURETOOLKIT_API AAdventurePlayerController : public APlayerController
@@ -39,6 +52,7 @@ public:
 
 private:
 	friend class FAdventureJourney;
+	friend class FAdventureRendererTest;
 	UPROPERTY() TObjectPtr<UAdventureSaveSubsystem> Library;
 	UPROPERTY() TObjectPtr<UAdventurePlayerComponent> Story;
 	UPROPERTY() TObjectPtr<UAdventureMenuWidget> Menu;
@@ -52,6 +66,8 @@ private:
 	int32 Page = 0;
 	int32 Tab = 0;
 	int32 Selected = 0;
+	int32 PromptSelection = 0;
+	float PromptScroll = 0;
 	int32 Listening = INDEX_NONE;
 	bool bHidden = false;
 	bool bReturnAfterSave = false;
@@ -65,7 +81,6 @@ private:
 	double HideNoticeAt = 0;
 	FAdventureSettings Draft;
 	TArray<FIntPoint> Resolutions;
-
 	UFUNCTION() void BindKeys();
 	void Press(EAdventureKey Key);
 	void ReleaseHold();
@@ -74,19 +89,27 @@ private:
 	void Open(EAdventureScreen Target);
 	void Draw(bool bKeepFocus = false);
 	void Highlight();
-	void Navigate(int32 Direction);
+	void Navigate(int32 Direction, bool bHorizontal = false);
+	void RevealRoute(UAdventureControlWidget* Row);
+	int32 RouteNeighbor(int32 Direction, bool bHorizontal) const;
+	void DismissPrompt();
 	void Toast(const FString& Text);
 	void Ask(const FString& Text,TFunction<void()> Action);
 	void Confirm();
 	void ReturnToTitle();
 	void DrawHome();
+	bool IsSettingUp() const;
+	void DrawSetup();
 	void DrawBar();
 	void DrawSlots();
-	void DrawRoutes();
+	void DrawRoutes(bool bKeepFocus);
+	FString KeyName(EAdventureKey Key) const;
 	void DrawSettings();
 	void DrawVideo();
 	void DrawAudio();
 	void ApplyDraft();
+	void FinishSettings();
+	void RestartGame();
 	UAdventureControlWidget* Add(UPanelWidget* Box, const FString& Label, TFunction<void()> Action, const FString& Description = FString());
 	void Secondary(UAdventureControlWidget* Row,const FString& Text,TFunction<void()> Action);
 	void Setting(const FString& Label,const FString& Value,TFunction<void(int32)> Change);

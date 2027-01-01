@@ -4,6 +4,7 @@
 #include "AdventureGameInstance.h"
 #include "Blueprint/WidgetBlueprintLibrary.h"
 #include "AdventureMenuWidget.h"
+#include "Camera/CameraTypes.h"
 #include "Components/Border.h"
 #include "Components/Button.h"
 #include "Components/ScrollBox.h"
@@ -20,6 +21,35 @@
 #include "Kismet/KismetSystemLibrary.h"
 #include "LevelSequenceActor.h"
 #include "LevelSequencePlayer.h"
+#include "SceneView.h"
+
+void UAdventureLocalPlayer::GetViewPoint(FMinimalViewInfo& OutViewInfo) const
+{
+	Super::GetViewPoint(OutViewInfo);
+	const auto* Library = UGameInstance::GetSubsystem<UAdventureSaveSubsystem>(GetGameInstance());
+	if (!Library) return;
+	// Constrain the final scene projection after camera cuts. UMG keeps the whole viewport.
+	OutViewInfo.bConstrainAspectRatio = true;
+	OutViewInfo.AspectRatio = Library->Settings.GetSceneAspectRatio();
+	OutViewInfo.AsymmetricCropFraction = FVector4f::One();
+}
+
+bool UAdventureLocalPlayer::GetProjectionData(FViewport* Viewport, FSceneViewProjectionData& ProjectionData, int32 StereoViewIndex) const
+{
+	if (!Super::GetProjectionData(Viewport,ProjectionData,StereoViewIndex)) return false;
+	const FIntRect& View = ProjectionData.GetViewRect();
+	if (StereoViewIndex != INDEX_NONE || View != ProjectionData.GetConstrainedViewRect()) return true;
+
+	// FViewport skips the bars for aspect differences <= 0.01. Fit those last few pixels too.
+	const auto* Library = UGameInstance::GetSubsystem<UAdventureSaveSubsystem>(GetGameInstance());
+	if (!Library || View.IsEmpty()) return true;
+	const float Ratio = Library->Settings.GetSceneAspectRatio();
+	const FIntPoint FrameSize(FMath::Clamp(FMath::RoundToInt(View.Height()*Ratio),1,View.Width()),
+		FMath::Clamp(FMath::RoundToInt(View.Width()/Ratio),1,View.Height()));
+	const FIntPoint Min = View.Min + (View.Size()-FrameSize)/2;
+	ProjectionData.SetConstrainedViewRectangle(FIntRect(Min,Min+FrameSize));
+	return true;
+}
 
 AAdventureGameMode::AAdventureGameMode()
 {
@@ -57,7 +87,7 @@ void AAdventurePlayerController::BeginPlay()
 	BindKeys();
 	if (bTitle)
 	{
-		Open(EAdventureScreen::Title);
+		Open(Library->ApplyRendererFallback() ? EAdventureScreen::Restart : EAdventureScreen::Title);
 		return;
 	}
 
@@ -142,6 +172,7 @@ bool AAdventurePlayerController::InputKey(const FInputKeyEventArgs& Params)
 
 void AAdventurePlayerController::ToggleFullscreen()
 {
+	if (IsSettingUp() || Screen == EAdventureScreen::Restart) return;
 	if (Screen == EAdventureScreen::Video || Screen == EAdventureScreen::Prompt || Screen == EAdventureScreen::Settings) return;
 	FAdventureSettings Values = Library->Settings;
 	Values.ReadVideo();
@@ -165,6 +196,9 @@ void AAdventurePlayerController::Press(EAdventureKey Key)
 		{
 		case EAdventureKey::Up: Navigate(-1); break;
 		case EAdventureKey::Down: Navigate(1); break;
+		case EAdventureKey::Space:
+			if (Items.IsValidIndex(Selected)) Items[Selected]->AltClick();
+			break;
 		case EAdventureKey::Accept:
 			if (Items.IsValidIndex(Selected)) Items[Selected]->Click();
 			break;
@@ -172,20 +206,23 @@ void AAdventurePlayerController::Press(EAdventureKey Key)
 		case EAdventureKey::Right:
 		{
 			const int32 Direction = Key == EAdventureKey::Left ? -1 : 1;
-			if (Screen == EAdventureScreen::Settings && Items.IsValidIndex(Selected) && Items[Selected]->GetParent() == Menu->Rows)
+			if (Screen == EAdventureScreen::Settings && Tab != 3 && Items.IsValidIndex(Selected) && Items[Selected]->GetParent() == Menu->Rows)
 				Items[Selected]->Action(Direction);
-			else Navigate(Direction);
+			else Navigate(Direction, true);
 			break;
 		}
 		default: break;
 		}
 		return;
 	}
+	if (!Story || !Story->GetPanel()) return;
 	switch (Key)
 	{
+	case EAdventureKey::Up: Story->GetPanel()->NavigateChoice(-1); break;
+	case EAdventureKey::Down: Story->GetPanel()->NavigateChoice(1); break;
+	case EAdventureKey::Accept: Story->GetPanel()->AcceptChoice(); break;
 	case EAdventureKey::Click:
-	case EAdventureKey::Space:
-	case EAdventureKey::Accept: Story->Advance(); break;
+	case EAdventureKey::Space: Story->Advance(); break;
 	case EAdventureKey::Wheel:
 	case EAdventureKey::History: History(); break;
 	case EAdventureKey::Auto:
@@ -247,6 +284,7 @@ void AAdventurePlayerController::PlayerTick(float DeltaTime)
 		if (Menu->HasUserFocusedDescendants(this) || (Panel && Panel->HasUserFocusedDescendants(this)))
 			UWidgetBlueprintLibrary::SetFocusToGameViewport();
 		if (bRefreshSlots) Draw(true);
+		if (Screen == EAdventureScreen::Save || Screen == EAdventureScreen::Load) Menu->FitCards();
 	}
 	if (!Library->Notice.IsEmpty())
 	{

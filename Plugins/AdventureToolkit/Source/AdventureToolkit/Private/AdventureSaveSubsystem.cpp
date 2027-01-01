@@ -73,7 +73,8 @@ void UAdventureSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 	if (UGameplayStatics::DoesSaveGameExist(ProfileName,0)) Progress = Decode<UAdventureProgress>(ProfileName);
 	if (!Progress) Progress = NewObject<UAdventureProgress>(this);
 	const auto* User = UGameplayStatics::DoesSaveGameExist(Game->PreferencesSlot,0) ? Decode<UAdventurePreferences>(Game->PreferencesSlot) : nullptr;
-	if (User && User->Settings.IsValid()) Settings = User->Settings;
+	bHasPreferences = User && User->Settings.IsValid();
+	if (bHasPreferences) Settings = User->Settings;
 	const auto* Film = Game->Sequence.Get();
 	if (const auto* Scene = Film ? Film->GetMovieScene() : nullptr)
 	{
@@ -82,9 +83,24 @@ void UAdventureSaveSubsystem::Initialize(FSubsystemCollectionBase& Collection)
 		EndFrame = FFrameRate::TransformTime(Range.GetUpperBoundValue(),Scene->GetTickResolution(),Scene->GetDisplayRate()).AsDecimal();
 	}
 	Settings.ReadVideo();
+	// Compare only the preference that started this process. A later switch may be deferred.
+	const TCHAR* Args = FCommandLine::Get();
+	bLumenUnavailable = !GIsEditor && Settings.bUseLumenRT && !FAdventureSettings::SupportsLumen() &&
+		!FParse::Param(Args,TEXT("dx11")) && !FParse::Param(Args,TEXT("d3d11")) && !FParse::Param(Args,TEXT("nullrhi"));
 	Settings.ApplyBlur();
 	for (auto Type : Types)
 		for (int32 I = 0; I < Count(Type); ++I) ReadSlot(Type,I);
+}
+
+bool UAdventureSaveSubsystem::ApplyRendererFallback()
+{
+	// Wait until BeginPlay. During Initialize the engine still skips scalability changes.
+	if (!bLumenUnavailable || !Settings.bUseLumenRT) return false;
+	Settings.SetRenderPath(false);
+	const bool bSaved = Settings.CommitVideo();
+	bRestartPending = bSaved && Settings.NeedsRestart();
+	Notice = bSaved ? TEXT("硬件光追不可用，已改用低画质") : TEXT("硬件光追不可用，低画质设置保存失败");
+	return bRestartPending;
 }
 
 void UAdventureSaveSubsystem::Deinitialize()
@@ -243,6 +259,8 @@ void UAdventureSaveSubsystem::ReadLine()
 void UAdventureSaveSubsystem::Entered(FName Node, const FAdventureBeat& Beat)
 {
 	Progress->Seen.Add(Node);
+	const auto& Path = Story->GetState().Traversed;
+	if (!Path.IsEmpty()) Progress->Traversed.AddUnique(Path.Last());
 	if (Beat.IsEnding()) Progress->Endings.Add(Node);
 	const bool bAutoSave = Node == Chapter->Entry || Beat.bCheckpoint || !Beat.Choices.IsEmpty();
 	if (bAutoSave || Beat.IsEnding()) Progress->Routes.Add(Node,Story->ExportState());
@@ -424,12 +442,17 @@ void UAdventureSaveSubsystem::ConfirmDisplay(bool bKeep)
 
 void UAdventureSaveSubsystem::Commit(const FAdventureSettings& Values)
 {
+	const bool bChangeRenderer = !bHasPreferences || Settings.bUseLumenRT != Values.bUseLumenRT;
 	Settings = Values;
-	Settings.CommitVideo();
+	const bool bSavedVideo = Settings.CommitVideo();
 	OnSettingsApplied.Broadcast();
 	Mix(Settings);
 	ApplyReading();
 	auto* Prefs = NewObject<UAdventurePreferences>(this);
 	Prefs->Settings = Settings;
-	if (!SaveProfile(Prefs,Game->PreferencesSlot)) Notice = TEXT("设置保存失败");
+	// Allow play even if the profile cannot be written. Setup will retry on the next launch.
+	bHasPreferences = true;
+	const bool bSaved = SaveProfile(Prefs,Game->PreferencesSlot) && bSavedVideo;
+	bRestartPending = bSaved && bChangeRenderer && Settings.NeedsRestart();
+	if (!bSaved) Notice = TEXT("设置保存失败");
 }

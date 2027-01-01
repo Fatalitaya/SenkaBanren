@@ -8,6 +8,7 @@ class UAdventureDialogueWidget;
 class UAdventurePlayerComponent;
 class UButton;
 class UPanelWidget;
+class UScrollBox;
 class UTextBlock;
 
 /** One reusable choice. The host supplies the label and zero-based index. */
@@ -32,10 +33,12 @@ private:
 	void Select();
 
 	int32 Index = INDEX_NONE;
+	int32 BaseSize = 0;
+	FText Caption;
 	TWeakObjectPtr<UAdventureDialogueWidget> Dialogue;
 };
 
-/** Place HistoryText inside a scroll box in the project's Widget Blueprint. */
+/** The history blueprint supplies its own transcript and back button. */
 UCLASS(Abstract, Blueprintable)
 class ADVENTURETOOLKIT_API UAdventureHistoryWidget : public UUserWidget
 {
@@ -43,6 +46,11 @@ class ADVENTURETOOLKIT_API UAdventureHistoryWidget : public UUserWidget
 
 protected:
 	friend class UAdventureDialogueWidget;
+	void BuildLayout();
+	int32 BaseSize = 0;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> Transcript;
 
 	UPROPERTY(meta=(BindWidget))
 	TObjectPtr<UTextBlock> HistoryText;
@@ -51,13 +59,17 @@ protected:
 	TObjectPtr<UButton> BackButton;
 };
 
-/** Bind a project-defined UMG layout by name. No native layout or viewport policy. */
+/** Set the player component's DialogueClass to a Widget Blueprint derived from this template. */
 UCLASS(Abstract, Blueprintable)
 class ADVENTURETOOLKIT_API UAdventureDialogueWidget : public UUserWidget
 {
 	GENERATED_BODY()
 
 public:
+	/** Arrange the bound controls in the native template when DialogueBody and ChoicesPanel are vertical boxes. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Dialogue")
+	bool bUseTemplateLayout = true;
+
 	/** Required only for chapters containing choices. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Dialogue")
 	TSubclassOf<UAdventureChoiceWidget> ChoiceWidgetClass;
@@ -71,6 +83,13 @@ public:
 
 	UFUNCTION(BlueprintCallable, Category="Dialogue")
 	bool Choose(int32 ChoiceIndex);
+
+	UFUNCTION(BlueprintCallable, Category="Dialogue")
+	void NavigateChoice(int32 Direction);
+
+	/** Confirm the highlighted choice, or advance the current line. */
+	UFUNCTION(BlueprintCallable, Category="Dialogue")
+	bool AcceptChoice();
 
 protected:
 	virtual void NativeOnInitialized() override;
@@ -104,10 +123,24 @@ protected:
 private:
 	friend class UAdventurePlayerComponent;
 
+	void BuildLayout();
+	void UpdateChoices();
 	bool Prepare(int32 MaxChoices);
 	void Reveal(const FString& Text, bool bComplete);
 	void Style(float Scale, float Opacity);
 	int32 BaseSize = 0;
+	int32 ChoiceCount = 0;
+	int32 Highlighted = INDEX_NONE;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> TextScroll;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UScrollBox> ChoiceScroll;
+
+	UPROPERTY(Transient)
+	TObjectPtr<UTextBlock> NavigationHint;
+
 	void Present(UAdventurePlayerComponent* Player, const FAdventureBeat& Beat);
 
 	UFUNCTION()

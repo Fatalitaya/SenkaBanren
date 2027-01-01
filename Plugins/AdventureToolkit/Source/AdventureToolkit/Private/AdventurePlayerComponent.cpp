@@ -265,6 +265,13 @@ bool UAdventurePlayerComponent::Step(int32 ChoiceIndex)
 	const FName Next = bChoice ? Beat.Choices[ChoiceIndex].Target : Beat.Next;
 	const FAdventureBeat* Target = ActiveChapter->Beats.Find(Next);
 	if ((!Next.IsNone() && !Target) || (Panel && Target && !CanPlayCue(*Target, Player))) return false;
+	if (Target)
+	{
+		const FAdventureRouteStep Edge{CurrentBeat, Next, bChoice ? Beat.Choices[ChoiceIndex].SourceIndex : INDEX_NONE};
+		// Keep the latest transition at the back without growing saves on loops.
+		Progress.Traversed.RemoveSingle(Edge);
+		Progress.Traversed.Add(Edge);
+	}
 	if (bChoice)
 	{
 		Progress.Variables.Append(Beat.Choices[ChoiceIndex].Assignments);

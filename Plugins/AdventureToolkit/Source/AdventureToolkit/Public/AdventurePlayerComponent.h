@@ -7,6 +7,23 @@
 class UAdventureDialogueWidget;
 class ULevelSequencePlayer;
 
+/** One discovered edge. ChoiceIndex is the authored index, before condition filtering. */
+USTRUCT(BlueprintType)
+struct ADVENTURETOOLKIT_API FAdventureRouteStep
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) FName From;
+	UPROPERTY(BlueprintReadOnly) FName To;
+	UPROPERTY(BlueprintReadOnly) int32 ChoiceIndex = INDEX_NONE;
+
+	bool operator==(const FAdventureRouteStep& Other) const = default;
+	friend uint32 GetTypeHash(const FAdventureRouteStep& Step)
+	{
+		return HashCombineFast(HashCombineFast(GetTypeHash(Step.From), GetTypeHash(Step.To)), GetTypeHash(Step.ChoiceIndex));
+	}
+};
+
 USTRUCT(BlueprintType)
 struct ADVENTURETOOLKIT_API FAdventureState
 {
@@ -16,6 +33,7 @@ struct ADVENTURETOOLKIT_API FAdventureState
 	UPROPERTY(BlueprintReadOnly) FName Node;
 	UPROPERTY(BlueprintReadOnly) TMap<FName, int32> Variables;
 	UPROPERTY(BlueprintReadOnly) TArray<FName> Decisions;
+	UPROPERTY(BlueprintReadOnly) TArray<FAdventureRouteStep> Traversed;
 	UPROPERTY(BlueprintReadOnly) TArray<FString> History;
 	UPROPERTY(BlueprintReadOnly) double Frame = 0;
 	UPROPERTY(BlueprintReadOnly) bool bHasSequence = false;

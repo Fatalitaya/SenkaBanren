@@ -4,18 +4,23 @@
 #include "AdventureGameInstance.h"
 #include "AdventureMenuWidget.h"
 #include "AdventureDialogueWidget.h"
+#include "Camera/CameraActor.h"
 #include "Components/Button.h"
 #include "Components/HorizontalBox.h"
+#include "Components/Image.h"
+#include "Components/UniformGridPanel.h"
 #include "Components/PanelWidget.h"
 #include "Components/Slider.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
 #include "Engine/GameViewportClient.h"
+#include "Engine/LevelStreaming.h"
 #include "Framework/Application/SlateApplication.h"
 #include "GameFramework/GameUserSettings.h"
 #include "Kismet/GameplayStatics.h"
 #include "Misc/AutomationTest.h"
 #include "MoviePlayer.h"
+#include "SceneView.h"
 #include "UnrealClient.h"
 #include "InputKeyEventArgs.h"
 
@@ -75,6 +80,17 @@ bool FAdventureSettingsTest::RunTest(const FString& Parameters)
 {
 	FAdventureSettings Values;
 	TestTrue(TEXT("Default settings"),Values.IsValid());
+	TestEqual(TEXT("Window fits a 16:9 display"),FAdventureSettings::InitialWindowSize({1920,1080}),FIntPoint(1728,972));
+	TestEqual(TEXT("Window fits an ultrawide display"),FAdventureSettings::InitialWindowSize({5120,1440}),FIntPoint(4608,1296));
+	TestEqual(TEXT("Default scene aspect"),Values.GetSceneAspectRatio(),2.39f);
+	Values.SceneAspect = EAdventureAspectRatio::TwoToOne;
+	Values.SetRenderPath(true);
+	TestTrue(TEXT("DX12 defaults"),Values.bUseLumenRT && Values.Scale==100 && Values.Quality[9]==3 && Values.Quality[10]==3);
+	Values.SetRenderPath(false);
+	TestTrue(TEXT("DX11 defaults"),!Values.bUseLumenRT && Values.Scale==80 && Values.Quality[9]==0 && Values.Quality[10]==0);
+	TestEqual(TEXT("Restart preserves paths and removes old overrides"),
+		FAdventureSettings::RestartArguments(TEXT("\"C:/My Game/Test.uproject\" -DX11 -game -UserDir=\"Saved/Player One\" -DeviceProfile=Windows -windowed -ResX=1280")),
+		FString(TEXT("\"C:/My Game/Test.uproject\" -game -UserDir=\"Saved/Player One\"")));
 	TestFalse(TEXT("Conflict"),Values.Rebind(int32(EAdventureKey::Auto),EKeys::Tab));
 	TestTrue(TEXT("New shortcut"),Values.Rebind(int32(EAdventureKey::Auto),EKeys::B));
 	Values.Muted[3] = true;
@@ -86,11 +102,68 @@ bool FAdventureSettingsTest::RunTest(const FString& Parameters)
 	if (!TestNotNull(TEXT("Load settings"),Restored)) return false;
 	TestTrue(TEXT("Persistent shortcut"),Restored->Settings.Keys[int32(EAdventureKey::Auto)] == EKeys::B);
 	TestTrue(TEXT("Persist muted SFX"),Restored->Settings.Muted[3]);
+	TestEqual(TEXT("Persistent scene aspect"),Restored->Settings.GetSceneAspectRatio(),2.f);
 	TestEqual(TEXT("Reset defaults"),FAdventureSettings().Speed,30);
 	TestEqual(TEXT("Manual slots"),UAdventureSaveSubsystem::Count(EAdventureRecordType::Manual),60);
 	TestEqual(TEXT("Quick slots"),UAdventureSaveSubsystem::Count(EAdventureRecordType::Quick),3);
 	TestEqual(TEXT("Auto slots"),UAdventureSaveSubsystem::Count(EAdventureRecordType::Auto),10);
 	return true;
+}
+
+// Run three times in one fresh user directory on a DXR machine, without RHI overrides.
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAdventureRendererTest, "Adventure.Renderer",
+	EAutomationTestFlags::ClientContext | EAutomationTestFlags::ProductFilter)
+
+bool FAdventureRendererTest::RunTest(const FString& Parameters)
+{
+	FString Directory;
+	if (!FParse::Value(FCommandLine::Get(),TEXT("UserDir="),Directory) || !Directory.StartsWith(TEXT("Saved/JourneyRenderer")))
+	{
+		AddInfo(TEXT("Requires a throwaway -UserDir=Saved/JourneyRenderer..."));
+		return true;
+	}
+	auto* View = GEngine->GameViewport.Get();
+	auto* PC = View ? Cast<AAdventurePlayerController>(View->GetWorld()->GetFirstPlayerController()) : nullptr;
+	if (!PC || !PC->Library || !PC->Menu) return false;
+	auto* Library = PC->Library.Get();
+	if (!Library->HasPreferences())
+	{
+		if (!TestTrue(TEXT("Display setup"),PC->Screen==EAdventureScreen::SetupDisplay)) return false;
+		PC->Press(EAdventureKey::Down);
+		PC->Press(EAdventureKey::Accept);
+		PC->Press(EAdventureKey::Down);
+		PC->Press(EAdventureKey::Accept);
+		PC->Press(EAdventureKey::Accept);
+		if (!TestTrue(TEXT("Windowed preview before restarting"),PC->Screen==EAdventureScreen::Video)) return false;
+		PC->Back();
+		if (!TestTrue(TEXT("Rollback returns to setup"),PC->Screen==EAdventureScreen::SetupDisplay && !Library->HasPreferences())) return false;
+		PC->Press(EAdventureKey::Accept);
+		PC->Press(EAdventureKey::Down);
+		PC->Press(EAdventureKey::Accept);
+		PC->Press(EAdventureKey::Accept);
+		if (PC->Screen==EAdventureScreen::Video)
+		{
+			PC->Press(EAdventureKey::Down);
+			PC->Press(EAdventureKey::Accept);
+		}
+		TestTrue(TEXT("Saved high preset"),Library->Settings.bUseLumenRT && Library->Settings.Quality[9]==3);
+		TestEqual(TEXT("Aspect selected during setup"),Library->Settings.GetSceneAspectRatio(),2.f);
+	}
+	else
+	{
+		if (!TestTrue(TEXT("Restarted into title"),PC->Screen==EAdventureScreen::Title)) return false;
+		TestEqual(TEXT("Renderer restart preserves aspect"),Library->Settings.GetSceneAspectRatio(),2.f);
+		if (!TestFalse(TEXT("Requested renderer active"),Library->Settings.NeedsRestart())) return false;
+		if (!Library->Settings.bUseLumenRT)
+			return TestTrue(TEXT("DX11 restored"),Library->Settings.Quality[9]==0 && !Library->IsLumenUnavailable());
+		TestTrue(TEXT("Hardware Lumen active"),FAdventureSettings::SupportsLumen() && Library->Settings.Quality[9]==3);
+		PC->Open(EAdventureScreen::Settings);
+		PC->Draft.SetRenderPath(false);
+		PC->ApplyDraft();
+	}
+	if (!TestTrue(TEXT("Restart offered"),PC->Screen==EAdventureScreen::Restart)) return false;
+	PC->Back();
+	return TestTrue(TEXT("Defer restart"),PC->Screen==EAdventureScreen::Title);
 }
 
 // Run in standalone -game twice with the same temporary -UserDir (see README).
@@ -109,6 +182,7 @@ class FAdventureJourney : public IAutomationLatentCommand
 	FAdventureState Checkpoint;
 	FName Fork;
 	FName FirstEnding;
+	TStrongObjectPtr<UAdventurePlayerComponent> LongDialogue;
 	bool bRestart;
 	bool bCaptured = false;
 	FDelegateHandle LoadCheck;
@@ -155,7 +229,7 @@ class FAdventureJourney : public IAutomationLatentCommand
 	}
 
 public:
-	FAdventureJourney(FAdventureJourneyTest* InTest,bool bResume) : Test(InTest), bRestart(bResume) {}
+	FAdventureJourney(FAdventureJourneyTest* InTest,bool bResume) : Test(InTest), Step(bResume ? 0 : -8), bRestart(bResume) {}
 	~FAdventureJourney() override { FCoreUObjectDelegates::PreLoadMap.Remove(LoadCheck); }
 
 	virtual bool Update() override
@@ -174,7 +248,7 @@ public:
 		auto* Story = PC->Story.Get();
 		auto* Menu = PC->Menu.Get();
 		const auto* Book = Library->Chapter.Get();
-		if (Step == 0)
+		if (Fork.IsNone())
 		{
 			for (const auto& Pair : Book->Beats)
 			{
@@ -210,23 +284,85 @@ public:
 		auto FinishLine = [&](){ if (!Story->bLineComplete) Story->Advance(); };
 		auto Advance = [&](){ FinishLine(); Story->Advance(); };
 		After = Now+.12;
+		if (Step == -8 || Step == 0 || Step == 12 || Step == 17)
+		{
+			const auto* Camera = Cast<ACameraActor>(PC->GetViewTarget());
+			const FName Scene(*Library->Game->StoryMap.ToSoftObjectPath().GetLongPackageName());
+			const auto* Pier = UGameplayStatics::GetStreamingLevel(PC,Scene);
+			Test->TestTrue(TEXT("Title has its own camera"),Camera && Camera->GetLevel()==PC->GetWorld()->PersistentLevel);
+			Test->TestTrue(TEXT("Pier visible behind menu"),Pier && Pier->IsLevelVisible() && !Menu->Poster);
+			Test->TestFalse(TEXT("Title does not start the story"),Story!=nullptr);
+		}
+		if (Step == -8 || Step == 0 || Step == 5 || Step == 10 || Step == 39)
+		{
+			FSceneViewProjectionData Projection;
+			if (!Test->TestTrue(TEXT("Player projection"),PC->GetLocalPlayer()->GetProjectionData(View->Viewport,Projection))) return true;
+			const FIntRect Frame = Projection.GetConstrainedViewRect();
+			const FIntRect Viewport = Projection.GetViewRect();
+			const float Ratio = (bRestart || Step==39) ? 2.f : 2.39f;
+			Test->TestEqual(TEXT("Selected scene aspect"),Library->Settings.GetSceneAspectRatio(),Ratio);
+			Test->TestTrue(TEXT("Scene projection"),FMath::Abs(Frame.Width() - Frame.Height()*Ratio) <= 1.2f);
+			Test->TestTrue(TEXT("Frame fills one viewport axis"),Frame.Width()==Viewport.Width() || Frame.Height()==Viewport.Height());
+			const FIntPoint Offset = (Frame.Min-Viewport.Min) - (Viewport.Max-Frame.Max);
+			Test->TestTrue(TEXT("Frame centered"),FMath::Abs(Offset.X)<=1 && FMath::Abs(Offset.Y)<=1);
+		}
 		if (((Step>=1 && Step<=11) || (Step>=13 && Step<=16) || (Step>=21 && Step<=24)) && !Story)
 		{
 			Test->AddError(FString::Printf(TEXT("Demo did not start at step %d"),Step));
 			return true;
 		}
 		// Keep each screen visible through the render that services the screenshot.
+		if (Step==0 && PC->HideNoticeAt > Now) return false;
 		if (!bCaptured && (Step==0 || Step==5 || Step==10 || Step==18))
 		{
 			bCaptured=true;
-			Shot(Step==0 ? TEXT("Title") : Step==5 ? TEXT("Choice") : Step==10 ? TEXT("Checkpoint") : TEXT("Video"));
+			if (Step==0) Shot(bRestart ? TEXT("Title2To1") : TEXT("Title"));
+			else Shot(Step==5 ? TEXT("Choice") : Step==10 ? TEXT("Checkpoint") : TEXT("Video"));
 			return false;
 		}
 		bCaptured=false;
 		switch (Step++)
 		{
+		case -8:
+			Test->TestTrue(TEXT("Menu and controls are widget blueprints"),
+				Menu->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint) &&
+				Control(Menu->Options,0)->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint));
+			if (!Test->TestTrue(TEXT("First launch starts with display"),PC->Screen==EAdventureScreen::SetupDisplay)) return true;
+			Shot(TEXT("SetupDisplay"));
+			break;
+		case -7:
+			Click(Control(Menu->Options,1)->Select);
+			break;
+		case -6:
+			if (!Test->TestTrue(TEXT("Window choice is provisional"),PC->Screen==EAdventureScreen::SetupAspect && PC->Draft.Mode==2)) return true;
+			PC->Back();
+			Test->TestTrue(TEXT("Back to display"),PC->Screen==EAdventureScreen::SetupDisplay && !Library->HasPreferences());
+			PC->Press(EAdventureKey::Accept);
+			break;
+		case -5:
+			if (!Test->TestTrue(TEXT("Borderless then aspect"),PC->Screen==EAdventureScreen::SetupAspect && PC->Draft.Mode==1)) return true;
+			Shot(TEXT("SetupAspect"));
+			break;
+		case -4:
+			PC->Press(EAdventureKey::Accept);
+			PC->Back();
+			Test->TestTrue(TEXT("Back to aspect"),PC->Screen==EAdventureScreen::SetupAspect && !Library->HasPreferences());
+			PC->Press(EAdventureKey::Accept);
+			break;
+		case -3:
+			if (!Test->TestTrue(TEXT("Aspect then quality"),PC->Screen==EAdventureScreen::SetupQuality && PC->Draft.Mode==1)) return true;
+			Shot(TEXT("SetupQuality"));
+			break;
+		case -2:
+			Click(Control(Menu->Options,1)->Select);
+			break;
+		case -1:
+			if (PC->Screen==EAdventureScreen::Video) Click(Control(Menu->Options,1)->Select);
+			break;
 		case 0:
 			if (!Test->TestTrue(TEXT("Title"),PC->Screen == EAdventureScreen::Title)) return true;
+			Test->TestTrue(TEXT("Preferences committed"),Library->HasPreferences());
+			Test->TestTrue(TEXT("DX11 quality persisted"),!Library->Settings.bUseLumenRT && Library->Settings.Quality[2]==1);
 			Test->TestFalse(TEXT("Title finished loading"), Library->Game->IsLoading());
 			// PreLoadMap follows PreLoadMapWithContext and runs before synchronous loading.
 			LoadCheck = FCoreUObjectDelegates::PreLoadMap.AddWeakLambda(Library, [this, Library](const FString&)
@@ -282,6 +418,7 @@ public:
 			break;
 		case 30:
 			if (!Test->TestTrue(TEXT("History click"),PC->Screen==EAdventureScreen::History && Story->bReadingPaused)) return true;
+			Shot(TEXT("History"));
 			Click(Control(Menu->Footer,0)->Select);
 			break;
 		case 31:
@@ -295,9 +432,38 @@ public:
 			After = Now+1;
 			break;
 		case 5:
+		{
 			if (!Test->TestEqual(TEXT("Stops at choice"),Story->CurrentBeat,Fork)) return true;
+			auto* Panel = Story->GetPanel();
+			auto* ChoicesPanel = CastChecked<UPanelWidget>(Panel->GetWidgetFromName(TEXT("ChoicesPanel")));
+			auto* Transcript = Panel->GetWidgetFromName(TEXT("HistoryPanel"));
+			Test->TestTrue(TEXT("Dialogue, history and choices are widget blueprints"),
+				Panel->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint) &&
+				Transcript && Transcript->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint) &&
+				ChoicesPanel->GetChildAt(0)->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint));
 			Test->TestFalse(TEXT("Auto paused"),Story->bAutoRead);
 			Test->TestTrue(TEXT("Choice autosave"),Library->Latest(EAdventureRecordType::Auto)==1);
+			const FIntPoint OriginalSize = View->Viewport->GetSizeXY();
+			PC->Open(EAdventureScreen::Pause);
+			PC->Open(EAdventureScreen::Settings);
+			Control(Menu->Tabs,1)->Click();
+			Control(Menu->Rows,2)->Click();
+			Test->TestTrue(TEXT("Aspect draft only"),PC->Draft.SceneAspect==EAdventureAspectRatio::TwoToOne &&
+				Library->Settings.SceneAspect==EAdventureAspectRatio::Scope && PC->Draft.Resolution==Library->Settings.Resolution);
+			PC->ApplyDraft();
+			if (!Test->TestTrue(TEXT("Aspect applies without display preview or restart"),PC->Screen==EAdventureScreen::Pause &&
+				!Library->SecondsLeft() && !Library->IsRestartPending())) return true;
+			Test->TestEqual(TEXT("Unchanged viewport"),View->Viewport->GetSizeXY(),OriginalSize);
+			PC->Back();
+			After = Now+2.3;
+			Step = 39;
+			break;
+		}
+		case 39:
+			Shot(TEXT("Choice2To1"));
+			break;
+		case 40:
+			Step = 6;
 			Click(ChoiceButton(Story->GetPanel(),1));
 			Mouse(View,ChoiceButton(Story->GetPanel(),0),IE_Released);
 			if (!Test->TestEqual(TEXT("Dragging between choices cancels"),Story->CurrentBeat,Fork)) return true;
@@ -307,6 +473,8 @@ public:
 		case 6:
 			if (!Test->TestEqual(TEXT("First route"),Story->CurrentBeat,Choices[0].Target)) return true;
 			Test->TestFalse(TEXT("Focus returned after click"),Story->GetPanel()->HasUserFocusedDescendants(PC));
+			// Applying the aspect draft also restored the player's normal text speed.
+			FinishLine();
 			PC->Toast(TEXT("已快速保存  ·  01"));
 			Click(Story->GetPanel()->GetWidgetFromName(TEXT("ContinueButton")));
 			break;
@@ -327,6 +495,7 @@ public:
 			Story->SetAutoRead(false);
 			if (!Test->TestTrue(TEXT("Menu click during auto change"),PC->Screen==EAdventureScreen::Pause)) return true;
 			Test->TestTrue(TEXT("Menu pauses reading"),Story->bReadingPaused);
+			Shot(TEXT("Pause"));
 			Checkpoint = Story->ExportState();
 			Test->TestTrue(TEXT("Checkpoint playing mid shot"),Checkpoint.Node==CheckpointId && Checkpoint.Frame>Book->Beats.FindRef(CheckpointId).SequenceFrame && Checkpoint.bPlaying);
 			Test->TestEqual(TEXT("Checkpoint autosave"),Library->Latest(EAdventureRecordType::Auto),2);
@@ -356,6 +525,7 @@ public:
 			Test->TestTrue(TEXT("Restored frame and resumed"),State.bPlaying && State.Frame >= Checkpoint.Frame && State.Frame-Checkpoint.Frame<25);
 			Test->AddInfo(FString::Printf(TEXT("Checkpoint saved %.3f, resumed %.3f"),Checkpoint.Frame,State.Frame));
 			Test->TestTrue(TEXT("Variables restored"),State.Variables.OrderIndependentCompareEqual(Checkpoint.Variables));
+			Test->TestTrue(TEXT("Restores current route across launches"), !State.Traversed.IsEmpty() && State.Traversed == Checkpoint.Traversed);
 			Test->TestEqual(TEXT("Restore skips autosave"),Library->Latest(EAdventureRecordType::Auto),2);
 			Advance();
 			break;
@@ -383,12 +553,20 @@ public:
 			Tap(EKeys::M);
 			break;
 		case 15:
+			if (!Test->TestTrue(TEXT("Routes hotkey opens the flowchart"),PC->Screen==EAdventureScreen::Routes && PC->Items.Num()>1)) return true;
 			Shot(TEXT("Routes"));
 			break;
 		case 16:
+		{
+			const int32 Here = PC->Selected;
+			PC->Press(EAdventureKey::Accept);
+			if (!Test->TestTrue(TEXT("Replay requires confirmation"),PC->Screen==EAdventureScreen::Prompt)) return true;
+			PC->Press(EAdventureKey::Cancel);
+			Test->TestTrue(TEXT("Cancelling restores focused node"),PC->Screen==EAdventureScreen::Routes && Here==PC->Selected);
 			Tap(EKeys::Escape);
 			Step=38;
 			break;
+		}
 		case 38:
 			if (!Test->TestTrue(TEXT("Escape returns from routes"),PC->Screen==EAdventureScreen::Play)) return true;
 			PC->Open(EAdventureScreen::Pause);
@@ -448,11 +626,13 @@ public:
 		case 18:
 			Test->TestEqual(TEXT("Video tab click"),PC->Tab,1);
 			PC->Draft.Mode = PC->Draft.Mode == 2 ? 1 : 2;
+			PC->Draft.SceneAspect = EAdventureAspectRatio::Scope;
 			PC->ApplyDraft();
 			Test->TestTrue(TEXT("Display confirmation"),Library->SecondsLeft()>0);
 			After = Now+16;
 			break;
 		case 19:
+			Test->TestEqual(TEXT("Display rollback preserves aspect"),Library->Settings.GetSceneAspectRatio(),2.f);
 			Test->TestTrue(TEXT("Display rollback"),Library->SecondsLeft()==0 &&
 				int32(UGameUserSettings::GetGameUserSettings()->GetFullscreenMode()) == Library->Settings.Mode);
 			Test->TestTrue(TEXT("Delete"),Library->DeleteSlot(EAdventureRecordType::Quick,1));
@@ -489,15 +669,70 @@ public:
 			PC->Open(EAdventureScreen::Load);
 			break;
 		case 23:
+		{
+			const auto Size = Control(Menu->Cards,0)->Preview->GetCachedGeometry().GetLocalSize();
+			Test->TestTrue(TEXT("Readable 16:9 thumbnail"),Size.X >= 140 && FMath::IsNearlyEqual(Size.X/Size.Y,16.f/9.f,.02f));
 			Shot(TEXT("Load"));
 			Click(Control(Menu->Footer,1)->Select);
 			Test->TestTrue(TEXT("Save while holding next page"),Library->SaveSlot(EAdventureRecordType::Manual,0,true));
 			break;
+		}
 		case 24:
 			Test->TestEqual(TEXT("Page click during save completion"),PC->Page,1);
 			Test->TestTrue(TEXT("Remove corrupt save"),Library->DeleteSlot(EAdventureRecordType::Manual,1));
 			Test->TestTrue(TEXT("Menu did not advance"),Story->CurrentBeat==CheckpointId);
+			PC->Open(EAdventureScreen::Routes);
+			Step=41;
+			break;
+		case 41:
+			Shot(TEXT("RoutesPartial"));
+			break;
+		case 42:
+		{
+			// Stress the real project blueprint without changing the session or saving synthetic progress.
+			Menu->SetVisibility(ESlateVisibility::Collapsed);
+			LongDialogue.Reset(NewObject<UAdventurePlayerComponent>(PC));
+			LongDialogue->DialogueClass = Story->DialogueClass;
+			LongDialogue->ConfigureReading(0, 2, true, 1.5f, .95f);
+			auto* Chapter = NewObject<UAdventureChapter>();
+			auto& Entry = Chapter->Beats.Add(Chapter->Entry);
+			FString Text;
+			for (int32 I=0; I<11; ++I)
+			{
+				Text += TEXT("码头的灯亮了，远处的船正在靠岸。");
+				Entry.Choices.Add({FText::AsNumber(I+1),TEXT("Done")});
+			}
+			Entry.Line = FText::FromString(Text);
+			Chapter->Beats.Add(TEXT("Done"));
+			if (!Test->TestTrue(TEXT("Open long dialogue"),LongDialogue->ShowDialogue(PC,Chapter,nullptr))) return true;
+			break;
+		}
+		case 43:
+			LongDialogue->GetPanel()->NavigateChoice(-1);
+			After = Now+.45;
+			break;
+		case 44:
+		{
+			auto* Panel = LongDialogue->GetPanel();
+			auto* Target = ChoiceButton(Panel,10);
+			if (Test->TestNotNull(TEXT("Eleventh choice"),Target))
+			{
+				const auto Pos = Target->GetCachedGeometry().GetAbsolutePositionAtCoordinates(FVector2f(.5f,.5f));
+				Test->TestTrue(TEXT("Keyboard scrolls final choice into view at 150%"),MovePointer(View,Pos).ContainsWidget(Target->GetCachedWidget().Get()));
+			}
+			Shot(TEXT("LongChoices"));
+			break;
+		}
+		case 45:
+		{
+			Test->TestTrue(TEXT("Confirm past the nine shortcut keys"),LongDialogue->GetPanel()->AcceptChoice());
+			const auto& Edges = LongDialogue->GetState().Traversed;
+			Test->TestTrue(TEXT("Wrapped to the last choice"),Edges.Num()==1 && Edges[0].ChoiceIndex==10);
+			LongDialogue->CloseDialogue();
+			LongDialogue.Reset();
+			Menu->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 			return true;
+		}
 		}
 		return false;
 	}

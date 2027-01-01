@@ -1,6 +1,6 @@
 # Adventure Toolkit
 
-Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 控件的 C++ 模板。插件本身不包含游戏资产。项目负责界面布局、字体、颜色、按钮文案和动画。
+Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 的布局及交互模板。五个用户控件父类都是抽象 C++ 类。菜单、通用控件、对话、选项和历史记录的实例来自项目的控件蓝图。插件不依赖项目资产路径。
 
 ## 接入项目
 
@@ -30,6 +30,8 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 控件
 
 主面板的 `OnDialogueUpdated` 在自动刷新后触发，可用于启动动画或更新自定义控件。也可从蓝图调用 `Advance` 和 `Choose`，选项索引从 0 开始。
 
+主面板默认开启 **Use Template Layout**。当 `DialogueBody` 与 `ChoicesPanel` 均为 Vertical Box 时，模板会在运行时重排蓝图绑定的控件。台词与选项可以分别滚动，历史和继续按钮留在上方。完整游戏模板按实际键位显示选项快捷键。自定义控制器可调用 `NavigateChoice(-1)` 或 `NavigateChoice(1)` 移动选中项，用 `AcceptChoice()` 确认。关闭此选项或使用其他容器时，沿用设计器布局。
+
 ## 播放与迁移
 
 - 升级旧项目时，请为所有调用 `ShowDialogue` 或 `ShowLine` 的组件指定具体控件类。原生 Slate 面板和样式字段已移除。缺少主面板或分支所需的选项类时，调用返回 false，并保留已有会话。
@@ -44,6 +46,8 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 控件
 - 在 `InitialVariables` 声明整数变量和初始值。进入节点时应用该节点的 `Assignments`，选择分支时先应用选项的 `Assignments`，再进入目标节点。编辑器预览也执行这些规则。
 - 线性节点可添加 `Branches`。按顺序取首个满足条件的目标，未命中时使用 `Next`。选项的 `Conditions` 必须全部满足才显示，至少保留一个无条件选项。`Choose` 使用过滤后的索引。支持等于、不等于、小于、大于等于四种比较。
 - 用 `bCheckpoint` 标记检查点，用 `RouteTitle` 写路线标题。无出口的节点为结局。编辑器检查变量、条件、目标、缺少兜底选项和从入口无法到达的节点，允许有出口的合流及循环。
+- 路线图从左到右展示剧情，合并连续普通台词，保留分歧、合流、回环、检查点、带标题的节点和当前位置。青色实线表示本轮走过的路径，浅色实线表示其他轮次走过的路径，虚线表示未记录。点击标有「回放」的节点或用方向键选择并确认，即可进入重玩确认页。
+- `FAdventureState::Traversed` 保存本轮路径，`UAdventureProgress::Traversed` 保存累计路径。每条连线记录来源、目标和过滤前的选项序号。自动转移的序号为 `INDEX_NONE`。发布后请保持选项顺序稳定。旧存档可继续显示已见节点和结局，未记录的连线需重新经过才会显示选项内容。
 - 在项目里监听 `OnBeatChanged` 并保存关键节点的 `ExportState`。路线回放用 `RestoreNode` 传入当时的完整状态。它恢复变量、选择目标、对话历史、已显示字数、游玩时长、序列显示帧和播放状态，不再次应用节点赋值或广播进入事件。仅预览时控制器和序列播放器均可为空。
 
 ## 阅读控制
@@ -62,7 +66,7 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 控件
 | `AdventureGameMode` | 将 Player Controller Class 指向项目的玩家控制器蓝图 |
 | `AdventurePlayerController` | `MenuClass` 指向菜单控件蓝图，`MenuZOrder` 控制显示层级 |
 | `AdventureMenuWidget` | `ControlClass` 指向通用控件蓝图。可另配 `QuickControlClass`、`RowClass`、`SaveCardClass`。未指定时回退到通用控件 |
-| `AdventureControlWidget` | 在设计器中编辑按钮样式、文字和预览图尺寸。焦点颜色由 `FocusedTextColor` 和 `FocusedButtonTint` 控制 |
+| `AdventureControlWidget` | 在设计器中绑定按钮、文字、滑块和预览图。焦点颜色由 `FocusedTextColor` 和 `FocusedButtonTint` 控制 |
 
 在剧情关卡放置带有 `AdventurePlayerComponent` 的 Actor，并选好 `DialogueClass`。控制器在进入剧情关卡时自动开始新章节或恢复跨关卡存档。关卡蓝图无需再调用 `ShowDialogue`。新游戏才会播放 `OpeningSound`。存档使用 UE SaveGame 序列化并附加 CRC，手动档索引为 0～59。
 
@@ -80,11 +84,11 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 控件
 
 ### 自定义菜单样式
 
-在 UMG 设计器中保留以下同名控件及类型，布局、背景、字体、图刷和按钮状态均可在项目蓝图里修改。推荐复制已接入的控件蓝图后再编辑。为避免键盘焦点抢占输入，菜单按钮应关闭 Is Focusable。
+在 UMG 设计器中保留以下同名控件及类型。菜单和通用控件蓝图可以分别关闭 **Adventure → Style → Use Template Layout**，保留设计器中的层级、间距、图刷与字号。默认开启时，插件会重排绑定控件并设置模板样式。额外添加的设计器内容请在关闭模板布局后使用。菜单按钮应关闭 Is Focusable，让玩家控制器处理键盘导航。
 
 | 蓝图 | 控件名 | 类型 |
 | --- | --- | --- |
-| 菜单 | Poster | Image |
+| 菜单 | Poster（可选，仅静态背景使用） | Image |
 | 菜单 | Shade、Home、Page、Banner | Border |
 | 菜单 | Kicker、Title、Heading、Notes、Message | Text Block |
 | 菜单 | Options、Rows | Vertical Box |
@@ -94,6 +98,8 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 控件
 | 通用控件 | Label、Detail、SecondaryLabel | Text Block |
 | 通用控件 | Preview、Volume | Image、Slider |
 
-菜单的 `TitleOverride` 留空时取章节标题，`Subtitle` 设置副标题，`SaveColumns` 控制存档列数。卡片高度在 Cards 上设置，缩略图尺寸在 Preview 上设置。覆写 `FormatLabel` 可替换动态按钮文案，`OnScreenBuilt` 可按页面播放入场动画。按钮选中动画可覆写 `StyleSelection`，要沿用默认配色时调用父类实现。
+使用实时场景作背景时，移除菜单中的 `Poster`，在标题关卡中放置相机并将「Auto Activate for Player」设为「Player 0」。标题相机和剧情镜头共用玩家设置中的画面宽高比。示例项目将码头作为常驻子关卡加载，在 `Lvl_MainPage` 中调整 `Title_Pier` 即可改变开屏构图。
+
+菜单的 `TitleOverride` 留空时取章节标题，`Subtitle` 设置副标题。模板布局下，`SaveColumns` 是列数上限，窗口变窄时自动减少列数，预览图保持 16∶9。设置行用 `Label` 和 `Detail` 分别显示名称和值。左侧亮条表示键盘焦点，下划线表示当前标签或启用状态。覆写 `FormatLabel` 可替换动态按钮文案，`OnScreenBuilt` 可按页面播放入场动画。按钮选中动画可覆写 `StyleSelection`，要沿用默认配色时调用父类实现。
 
 从蓝图获取 `AdventureSaveSubsystem` 可调用 `NewGame`、`ContinueGame`、`GetSlots`、`SaveSlot`、`LoadSlot`、`DeleteSlot`、`Replay`、`Defaults`、`ApplySettings` 及 `ConfirmDisplay`。监听 `OnSaved` 获取异步保存结果。声音通道依次为 Master、Music、Voice、Effects、Ambience、Interface。将五个子通道的 Sound Class 挂在 Master 下。

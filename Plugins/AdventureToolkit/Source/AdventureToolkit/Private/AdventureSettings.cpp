@@ -1,6 +1,9 @@
 #include "AdventureSettings.h"
 #include "GameFramework/GameUserSettings.h"
 #include "RHI.h"
+#include "DynamicRHI.h"
+#include "RenderUtils.h"
+#include "Misc/ConfigCacheIni.h"
 #include "HAL/IConsoleManager.h"
 
 FAdventureSettings::FAdventureSettings()
@@ -14,7 +17,7 @@ FAdventureSettings::FAdventureSettings()
 		EKeys::Up, EKeys::Down, EKeys::Left, EKeys::Right, EKeys::F11,
 		EKeys::One, EKeys::Two, EKeys::Three, EKeys::Four, EKeys::Five, EKeys::Six, EKeys::Seven, EKeys::Eight, EKeys::Nine
 	};
-	Quality = {1,1,1,1,1,1,0,1,0,0,0};
+	SetRenderPath(false);
 }
 
 FString FAdventureSettings::KeyLabel(int32 Index)
@@ -39,6 +42,7 @@ bool FAdventureSettings::Rebind(int32 Index, FKey Key)
 
 bool FAdventureSettings::IsValid() const
 {
+	if (SceneAspect != EAdventureAspectRatio::Scope && SceneAspect != EAdventureAspectRatio::TwoToOne) return false;
 	if (!FMath::IsWithinInclusive(Font,80,150) || !FMath::IsWithinInclusive(Opacity,0,100)) return false;
 	if (Keys.Num() != int32(EAdventureKey::Count) || Volumes.Num() != 6 || Muted.Num() != 6 || Quality.Num() != 11 ||
 		!FMath::IsWithinInclusive(Mode,0,2) || !FMath::IsWithinInclusive(Speed,0,100) ||
@@ -58,22 +62,63 @@ bool FAdventureSettings::SupportsLumen()
 {
 	const auto* GI = IConsoleManager::Get().FindConsoleVariable(TEXT("r.DynamicGlobalIlluminationMethod"));
 	const auto* Reflections = IConsoleManager::Get().FindConsoleVariable(TEXT("r.ReflectionMethod"));
-	return GRHISupportsRayTracing && GI && GI->GetInt() == 1 && Reflections && Reflections->GetInt() == 1;
+	const auto* Hardware = IConsoleManager::Get().FindConsoleVariable(TEXT("r.Lumen.HardwareRayTracing"));
+	return RHIGetInterfaceType() == ERHIInterfaceType::D3D12 && IsRayTracingEnabled() &&
+		Hardware && Hardware->GetInt() && GI && GI->GetInt() == 1 && Reflections && Reflections->GetInt() == 1;
+}
+
+FIntPoint FAdventureSettings::InitialWindowSize(FIntPoint Desktop)
+{
+	// Preserve the desktop proportions. Only the scene projection uses the chosen aspect.
+	return FIntPoint(FMath::RoundToInt(Desktop.X * .9f), FMath::RoundToInt(Desktop.Y * .9f));
+}
+
+void FAdventureSettings::SetRenderPath(bool bHigh)
+{
+	// Match Windows_LumenRT and Windows, including groups saved by the previous renderer.
+	bUseLumenRT = bHigh;
+	Scale = bHigh ? 100 : 80;
+	if (bHigh) Quality.Init(3,11);
+	else Quality = {1,1,1,1,1,1,0,1,0,0,0};
+}
+
+bool FAdventureSettings::NeedsRestart() const
+{
+	return bUseLumenRT ? !SupportsLumen() : RHIGetInterfaceType() != ERHIInterfaceType::D3D11;
+}
+
+FString FAdventureSettings::RestartArguments(const TCHAR* CommandLine)
+{
+	// Keep the original project path, user directory and quoting. Explicit launch overrides
+	// must not undo the newly confirmed display settings in the child process.
+	FString Result, Arg;
+	while (*CommandLine)
+	{
+		const TCHAR* Start = CommandLine;
+		FParse::Token(CommandLine,Arg,false);
+		if (Arg == TEXT("-dx11") || Arg == TEXT("-d3d11") || Arg == TEXT("-dx12") || Arg == TEXT("-d3d12") ||
+			Arg == TEXT("-vulkan") || Arg == TEXT("-sm5") || Arg == TEXT("-sm6") || Arg == TEXT("-noraytracing") ||
+			Arg.StartsWith(TEXT("-DeviceProfile=")) || Arg.StartsWith(TEXT("-DP=")) ||
+			Arg == TEXT("-windowed") || Arg == TEXT("-fullscreen") || Arg.StartsWith(TEXT("-ResX=")) ||
+			Arg.StartsWith(TEXT("-ResY=")) || Arg.StartsWith(TEXT("-ExecCmds="))) continue;
+		if (!Result.IsEmpty() && !FChar::IsWhitespace(Result[Result.Len()-1]) && !FChar::IsWhitespace(*Start)) Result += TEXT(" ");
+		Result.AppendChars(Start, int32(CommandLine-Start));
+	}
+	return Result.TrimStartAndEnd();
 }
 
 void FAdventureSettings::DefaultVideo()
 {
 	Resolution = UGameUserSettings::GetGameUserSettings()->GetDesktopResolution();
-	if (SupportsLumen())
-	{
-		Scale = 100;
-		Quality.Init(3, 11);
-	}
+	SetRenderPath(SupportsLumen());
 }
 
 void FAdventureSettings::ReadVideo()
 {
 	auto* Game = UGameUserSettings::GetGameUserSettings();
+	FString PreferredRHI;
+	bUseLumenRT = GConfig->GetString(TEXT("D3DRHIPreference"),TEXT("PreferredRHI"),PreferredRHI,GGameUserSettingsIni)
+		? PreferredRHI == TEXT("dx12") : SupportsLumen();
 	Resolution = Game->GetScreenResolution();
 	if (Resolution.X <= 0) Resolution = Game->GetDesktopResolution();
 	Mode = Game->GetFullscreenMode();
@@ -99,7 +144,7 @@ void FAdventureSettings::ApplyBlur() const
 		Var->Set(bBlur ? .5f : 0.f, ECVF_SetByGameSetting);
 }
 
-void FAdventureSettings::CommitVideo() const
+bool FAdventureSettings::CommitVideo() const
 {
 	auto* Game = UGameUserSettings::GetGameUserSettings();
 	Game->ConfirmVideoMode();
@@ -114,13 +159,12 @@ void FAdventureSettings::CommitVideo() const
 	Game->SetFoliageQuality(Quality[6]);
 	Game->SetShadingQuality(Quality[7]);
 	Game->SetLandscapeQuality(Quality[8]);
-	if (SupportsLumen())
-	{
-		Game->SetGlobalIlluminationQuality(Quality[9]);
-		Game->SetReflectionQuality(Quality[10]);
-	}
+	Game->SetGlobalIlluminationQuality(Quality[9]);
+	Game->SetReflectionQuality(Quality[10]);
 	Game->SetResolutionScaleValueEx(Scale);
 	Game->ApplyNonResolutionSettings();
 	ApplyBlur();
+	GConfig->SetString(TEXT("D3DRHIPreference"),TEXT("PreferredRHI"),bUseLumenRT ? TEXT("dx12") : TEXT("dx11"),GGameUserSettingsIni);
 	Game->SaveSettings();
+	return GConfig->Flush(false,GGameUserSettingsIni);
 }

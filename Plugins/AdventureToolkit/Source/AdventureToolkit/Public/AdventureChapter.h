@@ -87,6 +87,9 @@ struct ADVENTURETOOLKIT_API FAdventureChoice
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
 	TMap<FName, int32> Assignments;
+
+	// Populated on evaluated copies only. Different choices may share one target.
+	int32 SourceIndex = INDEX_NONE;
 };
 
 USTRUCT(BlueprintType)

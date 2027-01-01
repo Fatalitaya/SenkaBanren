@@ -13,6 +13,9 @@ class UHorizontalBox;
 class UScrollBox;
 class UBorder;
 class UUniformGridPanel;
+class USizeBox;
+
+enum class EAdventureLayout : uint8 { Home, Command, Shortcut, Setting, Save, Route, History };
 
 UCLASS(Abstract, Blueprintable)
 class ADVENTURETOOLKIT_API UAdventureControlWidget : public UUserWidget
@@ -20,6 +23,10 @@ class ADVENTURETOOLKIT_API UAdventureControlWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	/** Disable on a complete Designer layout to keep its widget hierarchy. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Adventure|Style")
+	bool bUseTemplateLayout = true;
+
 	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UButton> Select;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UTextBlock> Label;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UTextBlock> Detail;
@@ -29,7 +36,7 @@ public:
 	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UTextBlock> SecondaryLabel;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Adventure|Style")
-	FSlateColor FocusedTextColor = FSlateColor(FLinearColor::White);
+	FSlateColor FocusedTextColor = FSlateColor(FLinearColor(.47f,.94f,1.f));
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadWrite, Category="Adventure|Style")
 	FLinearColor FocusedButtonTint = FLinearColor::White;
@@ -39,6 +46,12 @@ public:
 	void StyleSelection(bool bSelected);
 
 	virtual void NativeOnInitialized() override;
+	void Arrange(EAdventureLayout Layout);
+	void SetActive(bool bActive);
+	void SetPreview(UTexture2D* Image);
+	UPROPERTY(Transient) TObjectPtr<UBorder> ActiveMark;
+	UPROPERTY(Transient) TObjectPtr<UBorder> FocusMark;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> PreviewBox;
 	FSlateColor NormalTextColor;
 	FLinearColor NormalButtonTint = FLinearColor::White;
 
@@ -46,6 +59,7 @@ public:
 	TFunction<void(int32)> Action;
 	TFunction<void()> Extra;
 	TFunction<void(float)> Adjust;
+	TFunction<void()> FocusItem;
 	UFUNCTION() void Click();
 	UFUNCTION() void AltClick();
 	UFUNCTION() void Changed(float Value);
@@ -57,6 +71,19 @@ class ADVENTURETOOLKIT_API UAdventureMenuWidget : public UUserWidget
 	GENERATED_BODY()
 
 public:
+	virtual void NativeOnInitialized() override;
+	void LayoutHome(bool bModal, const FString& Hint);
+	void FitCards();
+	int32 CardColumns = 1;
+
+	/** Use the plugin layout with the bound widgets, or keep the complete Designer layout. */
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Adventure|Style")
+	bool bUseTemplateLayout = true;
+
+	UPROPERTY(Transient) TObjectPtr<UTextBlock> HomeHint;
+	UPROPERTY(Transient) TObjectPtr<UScrollBox> HomeScroll;
+	UPROPERTY(Transient) TObjectPtr<USizeBox> HomeWidth;
+
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Adventure|Style")
 	TSubclassOf<UAdventureControlWidget> ControlClass;
 
@@ -85,7 +112,8 @@ public:
 	UFUNCTION(BlueprintNativeEvent, Category="Adventure|Style")
 	FText FormatLabel(const FText& Caption) const;
 
-	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UImage> Poster;
+	/** Optional still background for menus without a 3D title scene. */
+	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidgetOptional)) TObjectPtr<UImage> Poster;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UBorder> Shade;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UBorder> Home;
 	UPROPERTY(BlueprintReadOnly, Category="Adventure|Widgets", meta=(BindWidget)) TObjectPtr<UTextBlock> Kicker;

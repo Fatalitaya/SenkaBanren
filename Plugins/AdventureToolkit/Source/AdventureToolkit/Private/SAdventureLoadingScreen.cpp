@@ -13,8 +13,8 @@ void SAdventureLoadingScreen::Construct(const FArguments&, const FText& ChapterT
 		const auto Font = FCoreStyle::GetDefaultFontStyle("Regular", Size);
 		return FLabel{Text.ToString(), Font, FVector2f(Measure->Measure(Text, Font))};
 	};
-	Title = Label(ChapterTitle, 39);
-	Status = Label(LoadingText, 18);
+	Title = Label(ChapterTitle, 34);
+	Status = Label(LoadingText, 24);
 	StartTime = FPlatformTime::Seconds();
 	ForceVolatile(true);
 }
@@ -77,21 +77,23 @@ int32 SAdventureLoadingScreen::OnPaint(const FPaintArgs&, const FGeometry& Geome
 		const float Length = 32 + 25 * FMath::Cos(Phase);
 		Box(X - Length, 462 + I * 1.85f, 2 * Length, 1.5f, Pixel, Color(0xffd29e, .72f * (1 - I * .01f)));
 	}
-	for (int32 I = -1; I <= 1; ++I)
-	{
-		const float Pulse = .5f + .5f * FMath::Cos(Time * 5 - I * 1.3f);
-		Circle(I * 20.f, 857, 2.5f + Pulse * 1.6f, Color(0x91ebff, .3f + Pulse * .7f));
-	}
-
-	auto DrawLabel = [&](const FLabel& Label, float Y, FLinearColor Tint)
+	// Keep the chapter, status and indeterminate indicator together, below the moving water.
+	auto DrawLabel = [&](const FLabel& Label, float Y, float Height, FLinearColor Tint)
 	{
 		if (Label.Text.IsEmpty()) return;
-		const float Fit = FMath::Min(Scale, Size.X * .85f / FMath::Max(1.f, Label.Size.X));
+		const float Fit = FMath::Min3(Scale, Size.X * .85f / FMath::Max(1.f, Label.Size.X),
+			Height * Scale / FMath::Max(1.f, Label.Size.Y));
 		const FSlateLayoutTransform Layout(Fit, Position(0, Y) - Label.Size * (Fit * .5f));
 		FSlateDrawElement::MakeText(Elements, Layer, Geometry.ToPaintGeometry(Label.Size, Layout),
 			Label.Text, Label.Font, ESlateDrawEffect::None, Tint);
 	};
-	DrawLabel(Title, 700, Color(0xf0f6fd));
-	DrawLabel(Status, 793, Color(0x9edbef));
+	const bool bBoth = !Title.Text.IsEmpty() && !Status.Text.IsEmpty();
+	DrawLabel(Title, bBoth ? 746 : 795, 94, Color(0xf0f6fd));
+	DrawLabel(Status, bBoth ? 833 : 795, 68, Color(0xb2eafe));
+	for (int32 I = -1; I <= 1; ++I)
+	{
+		const float Pulse = .5f + .5f * FMath::Cos(Time * 5 - I * 1.3f);
+		Circle(I * 20.f, bBoth ? 896 : 862, 3.f + Pulse * 1.6f, Color(0x91ebff, .35f + Pulse * .65f));
+	}
 	return Layer;
 }

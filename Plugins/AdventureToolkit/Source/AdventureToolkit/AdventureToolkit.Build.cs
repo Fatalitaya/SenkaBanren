@@ -6,6 +6,6 @@ public class AdventureToolkit : ModuleRules
 	{
 		PCHUsage = PCHUsageMode.UseExplicitOrSharedPCHs;
 		PublicDependencyModuleNames.AddRange(new[] { "Core", "CoreUObject", "Engine", "LevelSequence", "MovieScene", "UMG", "SlateCore", "InputCore" });
-		PrivateDependencyModuleNames.AddRange(new[] { "EnhancedInput", "Slate", "RHI", "MoviePlayer" });
+		PrivateDependencyModuleNames.AddRange(new[] { "EnhancedInput", "Slate", "RHI", "RenderCore", "MoviePlayer" });
 	}
 }
