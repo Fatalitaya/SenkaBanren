@@ -1,6 +1,6 @@
 # Adventure Toolkit
 
-Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 的布局及交互模板。五个用户控件父类都是抽象 C++ 类。菜单、通用控件、对话、选项和历史记录的实例来自项目的控件蓝图。插件不依赖项目资产路径。
+Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 的布局及交互模板。五个用户控件父类都是抽象 C++ 类。菜单、通用控件、对话、选项和历史记录的实例来自项目的控件蓝图。运行时通过游戏实例和数据资产取得内容引用。
 
 ## 接入项目
 
@@ -26,7 +26,7 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 的布
 | AdventureHistoryWidget | HistoryText | Text Block | 建议放在 Scroll Box 内并开启自动换行 |
 | | BackButton | Button | 返回当前对话 |
 
-只播放线性章节时可不设 `ChoiceWidgetClass`。组件默认保留最近 200 条记录，按时间顺序写入状态。内置面板按最新在前显示。提供历史入口及历史面板后，可绑定组件的 `OnHistoryRequested` 来接管展示。内置面板打开时会暂停阅读和镜头。
+只播放线性章节时可不设 `ChoiceWidgetClass`。组件默认保留最近 200 条记录，可将 HistoryLimit 设为 0～500。0 会关闭记录。内置面板按最新在前显示。提供历史入口及历史面板后，可绑定组件的 `OnHistoryRequested` 来接管展示。内置面板打开时会暂停阅读和镜头。
 
 主面板的 `OnDialogueUpdated` 在自动刷新后触发，可用于启动动画或更新自定义控件。也可从蓝图调用 `Advance` 和 `Choose`，选项索引从 0 开始。
 
@@ -40,15 +40,46 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 的布
 - 自定义展示或编辑器预览可调用 `StartChapter`，通过 `OnBeatChanged` 和 `OnFinished` 接收事件。此路径无需控件和序列播放器，不执行镜头指令。
 - 在编辑器的自动化测试中运行 `Plugins.AdventureToolkit`。其中 `DialogueAndSequence` 会启动一次 PIE 并创建临时控件蓝图，无需示例项目。
 
+## 多章节与场景制作
+
+完整游戏从游戏实例的 `Campaign` 进入。旧项目仍可用 `Chapter`、`StoryMap` 和 `Sequence` 启动单章节。现有控件通过 `UAdventureSaveSubsystem` 的蓝图接口调用剧情、存档和偏好功能。
+
+| 类型 | 用途 |
+| --- | --- |
+| FAdventureStorySession | 统一执行变量变更、条件、选择和访问计数。编辑器预览、运行时及测试共用规则 |
+| UAdventureStorySubsystem | 持有当前周目身份、跨地图状态与回放标志，处理章节出口和恢复 |
+| UAdventureCampaign | 按顺序引用章节，声明周目变量默认值 |
+| UAdventureChapter | 保存入口、台词、选择、分支和出口 |
+| UAdventureSceneDefinition | 指定 SceneId、Entry、地图、角色列表和按 ShotId 索引的序列 |
+| AAdventureSceneDirector | 注册当前持久关卡，绑定角色与物件，控制演出和暂停 |
+| UAdventurePlayerComponent | 提交操作、显示台词、控制阅读进度、在结束前导出状态 |
+| UAdventureSaveSubsystem | 读写槽位、解锁与检查点，迁移旧档 |
+| UAdventureSettingsSubsystem | 管理偏好、声音、显示预览和渲染模式。旧接口通过转发继续工作 |
+
+1. 创建角色数据资产，填写唯一的 `CharacterId`、名称、颜色、默认类和按名称索引的动作、姿态及情绪蒙太奇。用 `CharacterUpdates` 写入角色的完整逻辑状态。活动、可见、关系、知识、标记、外观、姿态和动作随存档保留。角色实体由关卡提供。
+2. 创建章节和场景定义，指定相同的入口节点。将关卡序列放入 `Shots`，填写 `DefaultShot`。节点可用 `ShotId` 切换序列，旧镜头仍用绝对显示帧。正常播放会触发节点音效，快进和恢复会跳过音效。暂停时阅读计时、镜头和角色动画同时停止。
+3. 在每个剧情地图的持久关卡放置一个 `AdventureSceneDirector`。指定 Definition 和带播放组件的 Dialogue Owner。用 Characters 把 CharacterId 绑定到场景演员，用 Objects 绑定世界状态键。值为零时隐藏物件及其附属物。标题背景子关卡不注册剧情。复制地图后应在目标地图中重新绑定 Sequencer 相机。
+4. 在 Campaign 的 Chapters 中按顺序添加章节 ID、章节软引用和场景列表。第一项为默认场景。普通节点使用 Next 或 Choices。无后继的 `ChapterResult` 进入下一章，也可在 Destination 指定章节 ID。`SceneExit` 使用同章的目标 SceneId，独立入口还需加入 SceneEntries。`Finale` 和旧版无出口节点回标题。
+5. 在游戏实例蓝图指定 Campaign。将新地图加入打包设置的 MapsToCook，确保软引用资产在烘焙范围内。项目示例在 `/Game/SenkaBanren/Demo`，从 DA_SenkaCampaign 依次打开 CH00_LastLight 和 CH01_MorningPier。前者沿用 LS_LastLight，后者的 LS_MorningPier 使用五个机位，前 120 帧为移动镜头。
+
 ## 章节变量与路线
 
 - 为长期使用的章节指定唯一且稳定的 `ChapterId`。旧资产留空时使用资产名。节点 ID 来自 `Beats` 的键，发布存档后请保持这些键稳定。
-- 在 `InitialVariables` 声明整数变量和初始值。进入节点时应用该节点的 `Assignments`，选择分支时先应用选项的 `Assignments`，再进入目标节点。编辑器预览也执行这些规则。
-- 线性节点可添加 `Branches`。按顺序取首个满足条件的目标，未命中时使用 `Next`。选项的 `Conditions` 必须全部满足才显示，至少保留一个无条件选项。`Choose` 使用过滤后的索引。支持等于、不等于、小于、大于等于四种比较。
-- 用 `bCheckpoint` 标记检查点，用 `RouteTitle` 写路线标题。无出口的节点为结局。编辑器检查变量、条件、目标、缺少兜底选项和从入口无法到达的节点，允许有出口的合流及循环。
+- 在 Campaign.Variables 声明跨章整数，在引用它的章节 InitialVariables 中填写同名预览默认值。`ChapterVariables` 随章节重置，`SceneVariables` 每次进入场景时重置。`Changes` 可以赋值，也可以用 bAdd 加上正负增量。World 记录物件状态，CharacterActive 用角色 ID 检查是否活动。进入节点时应用该节点的 `Assignments`，选择分支时先应用选项的 `Assignments`，再进入目标节点。编辑器预览也执行这些规则。
+- 线性节点可添加 `Branches`。按顺序取首个同时满足 Condition 和 And 列表的目标，未命中时使用 `Next`。选项的 `Conditions` 必须全部满足才显示，至少保留一个无条件选项。`Choose` 使用过滤后的索引。支持等于、不等于、小于、大于等于四种比较。
+- 用 `bCheckpoint` 标记检查点，用 `RouteTitle` 写路线标题。场景出口、章节结果和最终结局由 Exit 区分。编辑器检查变量、条件、目标、缺少兜底选项和从入口无法到达的节点，允许有出口的合流及循环。
 - 路线图从左到右展示剧情，合并连续普通台词，保留分歧、合流、回环、检查点、带标题的节点和当前位置。青色实线表示本轮走过的路径，浅色实线表示其他轮次走过的路径，虚线表示未记录。点击标有「回放」的节点或用方向键选择并确认，即可进入重玩确认页。
-- `FAdventureState::Traversed` 保存本轮路径，`UAdventureProgress::Traversed` 保存累计路径。每条连线记录来源、目标和过滤前的选项序号。自动转移的序号为 `INDEX_NONE`。发布后请保持选项顺序稳定。旧存档可继续显示已见节点和结局，未记录的连线需重新经过才会显示选项内容。
+- 给每个选项填写节点内唯一的 `ChoiceId`。界面仍按可见索引提交，执行时转成稳定 ID。`FAdventureDecision` 记录来源、目标、ID 和访问次数。新版路线按 ID 匹配，允许重新排序。没有 ID 的旧内容仍按原始序号匹配。
+- `FAdventureNodeRef` 使用 ChapterId 和 BeatId 区分同名节点。`FAdventureRunState` 保存周目身份、各作用域变量、历史记录、路线、决定、角色和世界状态。`FAdventureState` 在此基础上保存演出和阅读位置。切章后仍可在路线页切回已探索章节查看本轮路径。
 - 在项目里监听 `OnBeatChanged` 并保存关键节点的 `ExportState`。路线回放用 `RestoreNode` 传入当时的完整状态。它恢复变量、选择目标、对话历史、已显示字数、游玩时长、序列显示帧和播放状态，不再次应用节点赋值或广播进入事件。仅预览时控制器和序列播放器均可为空。
+
+## 存档迁移与回放
+
+`FAdventureCheckpoint` 以 RunId、章节、节点和访问次数区分快照。打开已探索的关键节点可选择快照，本轮优先。同一章中的循环也保留不同的访问次数。回放会复制状态并分配新的临时 RunId。临时周目可以解锁路线和结局，自动和快速存档暂停。另存到空白手动槽位成功后才会切换继续游戏目标。退出回放或保存失败会保留之前的目标。
+
+版本 2 沿用 UE SaveGame 和尾部 CRC。加载时校验槽位类型、章节、节点、变量和序列帧。读档、检查点和回放使用同一套兼容性规则。版本 1 的 SenkaRecord 和 AdventureRecord 可迁移至 LastLight，保留 Power、镜头、已显示字数、历史、阅读进度和两个结局。只有目标能唯一确定选项时才补录其 ID。新增变量使用定义中的默认值。加载快照时直接重建表现，不重复应用增量或选择。
+
+`_Progress` 按章节保存已读、已见、经过的路线和结局。`_Checkpoints` 独立保存完整快照。短时间内的多次变更会合并写入，切图、退出时排空队列。损坏时尝试读取 `_Backup`，写回前先保留损坏文件的原始字节。手动档、自动档和快速档均跳过损坏槽位。偏好保存在独立的 `UAdventurePreferences`。
 
 ## 阅读控制
 
@@ -68,7 +99,7 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 的布
 | `AdventureMenuWidget` | `ControlClass` 指向通用控件蓝图。可另配 `QuickControlClass`、`RowClass`、`SaveCardClass`。未指定时回退到通用控件 |
 | `AdventureControlWidget` | 在设计器中绑定按钮、文字、滑块和预览图。焦点颜色由 `FocusedTextColor` 和 `FocusedButtonTint` 控制 |
 
-在剧情关卡放置带有 `AdventurePlayerComponent` 的 Actor，并选好 `DialogueClass`。控制器在进入剧情关卡时自动开始新章节或恢复跨关卡存档。关卡蓝图无需再调用 `ShowDialogue`。新游戏才会播放 `OpeningSound`。存档使用 UE SaveGame 序列化并附加 CRC，手动档索引为 0～59。
+在剧情关卡放置带有 `AdventurePlayerComponent` 的 Actor，并选好 `DialogueClass`。使用 Campaign 时还需在场景导演上显式指定该 Actor。控制器在进入剧情关卡时自动开始新章节或恢复跨关卡存档。关卡蓝图无需再调用 `ShowDialogue`。新游戏才会播放 `OpeningSound`。存档使用 UE SaveGame 序列化并附加 CRC，手动档索引为 0～59。
 
 ### 同步加载界面
 
@@ -102,4 +133,22 @@ Adventure Toolkit 提供章节数据、播放组件、游戏流程和 UMG 的布
 
 菜单的 `TitleOverride` 留空时取章节标题，`Subtitle` 设置副标题。模板布局下，`SaveColumns` 是列数上限，窗口变窄时自动减少列数，预览图保持 16∶9。设置行用 `Label` 和 `Detail` 分别显示名称和值。左侧亮条表示键盘焦点，下划线表示当前标签或启用状态。覆写 `FormatLabel` 可替换动态按钮文案，`OnScreenBuilt` 可按页面播放入场动画。按钮选中动画可覆写 `StyleSelection`，要沿用默认配色时调用父类实现。
 
-从蓝图获取 `AdventureSaveSubsystem` 可调用 `NewGame`、`ContinueGame`、`GetSlots`、`SaveSlot`、`LoadSlot`、`DeleteSlot`、`Replay`、`Defaults`、`ApplySettings` 及 `ConfirmDisplay`。监听 `OnSaved` 获取异步保存结果。声音通道依次为 Master、Music、Voice、Effects、Ambience、Interface。将五个子通道的 Sound Class 挂在 Master 下。
+从蓝图获取 `AdventureSaveSubsystem` 可调用 `NewGame`、`ContinueGame`、`GetSlots`、`SaveSlot`、`LoadSlot`、`DeleteSlot`、`Replay`、`Defaults`、`ApplySettings` 及 `ConfirmDisplay`。监听 `OnSaved` 获取保存结果。正常存档会等到视口绘制后再写入缩略图和记录。声音通道依次为 Master、Music、Voice、Effects、Ambience、Interface。将五个子通道的 Sound Class 挂在 Master 下。
+
+## 自动化验证
+
+在项目根目录运行以下命令。两次游戏测试需共用一个新的临时目录。测试会写入损坏的测试档来验证备份恢复，禁止使用玩家目录。
+
+```powershell
+$project = (Resolve-Path SenkaBanren.uproject).Path
+$editor = Join-Path $env:UE_ROOT 'Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
+& $editor $project -RenderOffscreen -unattended '-ExecCmds=Automation RunTests Plugins.AdventureToolkit+Plugins.FullBodyRig; Quit' '-TestExit=Automation Test Queue Empty'
+$dir = "Saved/Journey$([guid]::NewGuid().ToString('N'))"
+$play = @($project,'-game','-RenderOffscreen','-windowed','-unattended',"-UserDir=$dir",'-TestExit=Automation Test Queue Empty')
+& $editor @play '-ExecCmds=Automation RunTests Adventure.Journey; Quit'
+if ($LASTEXITCODE -eq 0) {
+    & $editor @play -ResumeJourney '-ExecCmds=Automation RunTests Adventure.Journey+Plugins.FullBodyRig.SkeletalMesh; Quit'
+}
+```
+
+检查两次日志中的 Journey 成功记录，以及 Power 为 1、2 时的 MorningPier 周目 ID。构建、烘焙和 Win64 Shipping 验证见[项目说明](../../README.md#verification)。

@@ -1,6 +1,6 @@
 # SenkaBanren
 
-SenkaBanren is a text adventure told through cinematic 3D scenes.
+SenkaBanren is a two-chapter Chinese text adventure told through cinematic 3D scenes.
 
 ## Getting started
 
@@ -15,11 +15,15 @@ git lfs pull
 
 For an existing checkout, run `git submodule update --init --recursive` after pulling changes. The project pins [Tonemapper Switcher](https://github.com/Fatalitaya/TonemapperSwitcher) at `Plugins/TonemapperSwithcer`. Keep this spelling to match the Unreal plugin descriptor.
 
-Associate `SenkaBanren.uproject` with your Unreal Engine 5.9 build, generate project files and build `SenkaBanrenEditor` for Win64 Development. Press Play on the startup map, `/Game/SenkaBanren/Level/Lvl_MainPage`, for the main menu. Playing `/Game/SenkaBanren/Demo/Lvl_LastLight` directly starts a new chapter. Both maps use `BP_SenkaGM`. All Blueprint defaults and references are included.
+Associate `SenkaBanren.uproject` with your Unreal Engine 5.9 build, generate project files and build `SenkaBanrenEditor` for Win64 Development. Press Play on the startup map, `/Game/SenkaBanren/Level/Lvl_MainPage`, for the main menu. Playing `/Game/SenkaBanren/Demo/Lvl_LastLight` directly starts a new chapter. All three maps use `BP_SenkaGM`. All Blueprint defaults and references are included.
 
-## Playing 最后一盏灯
+## Playing 最后一盏灯 and 清晨码头
 
 Start a new game with **开始游戏**. The first advance reveals the rest of the line. The next advance moves on. Automatic reading and fast-forward stop at choices. Open **剧情路线** to revisit unlocked choices, checkpoints or endings. Replaying a node restores its story variables, history and camera. Global unlocks survive loads and replays.
+
+Read past **靠岸** or **换班** to reach **清晨码头**. The last battery determines whether Seven is under repair beside the moored ferry or still on duty. The two paths converge at the duty roster. Seven’s state changes the available responses. Read the final line to return to the title.
+
+The route screen offers a chapter button once another chapter has been explored. When a node has several snapshots, select the run and visit before confirming. The current run comes first. Replay creates a temporary run with automatic and quick saves disabled. Returning to the title preserves Continue. Save to an **empty manual slot** to make the new path permanent. A failed save leaves the original Continue target intact.
 
 | Action | Default keys |
 | --- | --- |
@@ -53,7 +57,7 @@ The runtime C++ templates live in [AdventureToolkit](Plugins/AdventureToolkit/RE
 
 | Blueprint under `/Game/SenkaBanren` | Toolkit parent | What to edit |
 | --- | --- | --- |
-| `Blueprint/BP_SenkaGI` | `AdventureGameInstance` | Title and story maps, chapter, sequence, opening and preview audio, mix, sound classes and save names |
+| `Blueprint/BP_SenkaGI` | `AdventureGameInstance` | Campaign, title map, legacy chapter and sequence, opening and preview audio, mix, sound classes and save names |
 | `Blueprint/BP_SenkaGM` | `AdventureGameMode` | Player controller class |
 | `Blueprint/BP_SenkaPlayerController` | `AdventurePlayerController` | Menu class and viewport Z order |
 | `UI/WBP_Menu` | `AdventureMenuWidget` | Subtitle, title override, maximum save columns and widget classes |
@@ -66,15 +70,38 @@ All five UMG base classes are abstract. The game instantiates the project's Widg
 
 In `WBP_Menu`, the **Adventure → Style** defaults let you assign separate child widgets for quick actions, list rows and save cards. Empty overrides use `ControlClass`. Override `FormatLabel` for button copy or implement `OnScreenBuilt` for page transitions. In `WBP_Control`, use `FocusedTextColor` and `FocusedButtonTint` for keyboard selection. Override `StyleSelection` for custom animations.
 
-## Story and saves
+## Campaign assets
 
-- [AdventureToolkit](Plugins/AdventureToolkit/README.md) handles chapter evaluation, reading, history and sequence state. Edit the demo in `DA_LastLight` and `LS_LastLight`. The placed `BP_LastLight` holds the configured dialogue component. The controller starts it once and plays the ferry call only on a new game.
-- `UAdventureSaveSubsystem` owns the current chapter, cross-map resume state and Blueprint save/settings APIs. Manual slots use indices 0–59. Quick and automatic writes rotate over 3 and 10 slots. Auto saves occur on entry, before decisions, at checkpoints and on returning to the title. Continue selects the newest successful valid write.
-- SaveGame files live under the active user directory in `Saved/SaveGames`. The game verifies a trailing CRC before loading the UE payload. `LastLight_Progress` and `Senka_Settings` are independent from story slots. Unreal stores display and scalability values in GameUserSettings.ini.
+The project uses the Runtime and Editor modules in [AdventureToolkit](Plugins/AdventureToolkit/README.md). Open `BP_SenkaGI` and follow its Campaign reference to `/Game/SenkaBanren/Demo/DA_SenkaCampaign`. The ordered entries have stable chapter IDs and soft chapter references. Scene definitions specify the entry, cast, map and named shots.
+
+| Chapter ID | Scene definition | Dialogue | Map | Sequence |
+| --- | --- | --- | --- | --- |
+| LastLight | CH00_LastLight | DA_LastLight | Lvl_LastLight | LS_LastLight |
+| MorningPier | CH01_MorningPier | DA_MorningPier | Lvl_MorningPier | LS_MorningPier |
+
+Edit lines in the chapter assets. Keep published chapter, node, character and choice IDs stable. Place an Adventure Scene Director in each persistent story map. Set its Definition and Dialogue Owner, bind Seven to `Manny_Seven` and configure world objects by key. The keeper is a first-person speaker defined by `DA_Keeper`. The title map's streamed director stays inactive. Edit the five morning camera cuts and the opening dolly in `LS_MorningPier`. Rebind cameras to the new world when duplicating a level. Include additional story maps in `Config/DefaultGame.ini` under MapsToCook.
+
+## Saves and recovery
+
+- A run tracks scoped variables, decision IDs and visit counts, character and world state, chapter trails and reading history. A snapshot adds the active shot, frame, playback intent, animation positions and visible text. `Power` persists across both chapters.
+- The 60 manual slots, three rotating quick slots and ten automatic slots use UE SaveGame payloads with a trailing CRC. Continue picks the newest valid save. Damaged slots remain available for explicit deletion.
+- Version 1 records from SenkaBanren and AdventureToolkit load into LastLight. Migration preserves the dialogue, frame and Power, fills new defaults, and maps unambiguous choice targets. History supports 0–500 lines. The two Echo fixtures under `Tests/Fixtures` come from earlier automated game runs.
+- In the active user's `Saved/SaveGames`, `LastLight_Progress` stores chapter unlocks, `LastLight_Checkpoints` stores snapshots, and `Senka_Settings` stores preferences. Progress writes are coalesced and flushed on travel and exit. A damaged profile falls back to its `_Backup`. The damaged bytes are copied to a unique `_Corrupt_` file before replacement.
 
 ## Verification
 
-Run `Plugins.AdventureToolkit` in Editor Automation, including `SettingsAndInput`. For the two-process gameplay test, use a fresh directory beginning with `Saved/Journey` for each pair. The second launch reads the first process's Echo save and tests both endings, route replay, persistent settings, input and video timeout. Use a rendered viewport for this test.
+Run from the project root with UE 5.9. The commands below build the editor and run both editor suites. Check the log for discovery and individual test results.
+
+```powershell
+$env:UE_ROOT = 'D:\UE\Source\UnrealEngine-5.9.0-release'
+$project = (Resolve-Path SenkaBanren.uproject).Path
+$editor = Join-Path $env:UE_ROOT 'Engine/Binaries/Win64/UnrealEditor-Cmd.exe'
+& "$env:UE_ROOT/Engine/Build/BatchFiles/Build.bat" SenkaBanrenEditor Win64 Development "-Project=$project" -WaitMutex
+& $editor $project -RenderOffscreen -unattended -NoP4 `
+    '-ExecCmds=Automation RunTests Plugins.AdventureToolkit+Plugins.FullBodyRig; Quit' '-TestExit=Automation Test Queue Empty'
+```
+
+Use a **fresh** directory beginning with `Saved/Journey` for each rendered pair. The first pass stages damaged test data for backup recovery, imports both V1 formats and writes both routes. The second restores Echo, loads both morning snapshots, tests cross-map replay, and checks display rollback. Look for `Test Completed. Result={Success}` for Journey in both logs and the same run IDs for Power 1 and 2 across launches. The skeletal mesh test needs a game world.
 
 ```powershell
 $project = (Resolve-Path SenkaBanren.uproject).Path
@@ -84,6 +111,8 @@ $testArgs = @($project, '-game', '-RenderOffscreen', '-windowed', '-unattended',
     '-ExecCmds=Automation RunTests Adventure.Journey; Quit', '-TestExit=Automation Test Queue Empty')
 & $editor @testArgs
 if ($LASTEXITCODE -eq 0) { & $editor @testArgs -ResumeJourney }
+& $editor $project -game -RenderOffscreen -unattended "-UserDir=Saved/JourneyRig$([guid]::NewGuid().ToString('N'))" `
+    '-ExecCmds=Automation RunTests Plugins.FullBodyRig.SkeletalMesh; Quit' '-TestExit=Automation Test Queue Empty'
 ```
 
 On a DXR-capable Windows machine, run `Adventure.Renderer` three times in the same fresh directory to check display rollback, DX11 → DX12 hardware Lumen → DX11, and deferred restarts. Let the saved preference select the RHI.
@@ -102,6 +131,9 @@ To build a Windows archive, set `UE_ROOT` to the directory containing Engine and
 
 ```powershell
 $project = (Resolve-Path SenkaBanren.uproject).Path
-$archive = Join-Path (Get-Location) 'Saved/LastLightShipping'
+$archive = Join-Path (Get-Location) 'Saved/SenkaCampaignShipping'
 & "$env:UE_ROOT/Engine/Build/BatchFiles/RunUAT.bat" BuildCookRun "-project=$project" -noP4 -unattended -platform=Win64 -clientconfig=Shipping -skipbuildeditor -build -cook -stage -pak -iostore -archive "-archivedirectory=$archive" '-unrealexe=UnrealEditor-Cmd.exe' -nodebuginfo -compressed -SkipCookingEditorContent
 ```
+
+
+Launch `Saved/SenkaCampaignShipping/Windows/SenkaBanren.exe` with a fresh `-UserDir` and complete setup. Start a game and read through either result. Verify the dawn camera, the ferry and Seven, then quick-save and restart. To repeat the packaged resume check using the rendered pair, copy the test preferences and one manual slot at a time into a fresh profile. Slots 01, 03 and 04 hold Echo and the two morning branches.
