@@ -58,6 +58,9 @@ public:
 	TObjectPtr<UAdventureChapter> Chapter;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Adventure|Story")
+	TObjectPtr<class UAdventureCampaign> Campaign;
+
+	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Adventure|Story")
 	TObjectPtr<ULevelSequence> Sequence;
 
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Adventure|Audio")

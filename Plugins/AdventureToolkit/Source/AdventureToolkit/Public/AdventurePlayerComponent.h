@@ -1,46 +1,11 @@
 #pragma once
 
-#include "AdventureChapter.h"
+#include "AdventureStorySession.h"
 #include "Components/ActorComponent.h"
 #include "AdventurePlayerComponent.generated.h"
 
 class UAdventureDialogueWidget;
 class ULevelSequencePlayer;
-
-/** One discovered edge. ChoiceIndex is the authored index, before condition filtering. */
-USTRUCT(BlueprintType)
-struct ADVENTURETOOLKIT_API FAdventureRouteStep
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly) FName From;
-	UPROPERTY(BlueprintReadOnly) FName To;
-	UPROPERTY(BlueprintReadOnly) int32 ChoiceIndex = INDEX_NONE;
-
-	bool operator==(const FAdventureRouteStep& Other) const = default;
-	friend uint32 GetTypeHash(const FAdventureRouteStep& Step)
-	{
-		return HashCombineFast(HashCombineFast(GetTypeHash(Step.From), GetTypeHash(Step.To)), GetTypeHash(Step.ChoiceIndex));
-	}
-};
-
-USTRUCT(BlueprintType)
-struct ADVENTURETOOLKIT_API FAdventureState
-{
-	GENERATED_BODY()
-
-	UPROPERTY(BlueprintReadOnly) FName Chapter;
-	UPROPERTY(BlueprintReadOnly) FName Node;
-	UPROPERTY(BlueprintReadOnly) TMap<FName, int32> Variables;
-	UPROPERTY(BlueprintReadOnly) TArray<FName> Decisions;
-	UPROPERTY(BlueprintReadOnly) TArray<FAdventureRouteStep> Traversed;
-	UPROPERTY(BlueprintReadOnly) TArray<FString> History;
-	UPROPERTY(BlueprintReadOnly) double Frame = 0;
-	UPROPERTY(BlueprintReadOnly) bool bHasSequence = false;
-	UPROPERTY(BlueprintReadOnly) bool bPlaying = false;
-	UPROPERTY(BlueprintReadOnly) int32 VisibleCharacters = 0;
-	UPROPERTY(BlueprintReadOnly) double PlaySeconds = 0;
-};
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAdventureBeatEvent, FName, BeatId, const FAdventureBeat&, Beat);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FAdventureEndEvent);
@@ -144,6 +109,14 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAdventureChapter> ActiveChapter;
 
+public:
+	// A carried run has no current node. A restore already contains entry effects.
+	bool OpenRun(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* Sequence,
+		FName Entry, const FAdventureState& Run);
+	const FAdventureState& GetCompletedState() const { return Completed; }
+
+private:
+	FAdventureState Completed;
 	bool Step(int32 ChoiceIndex);
 	bool Open(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* SequencePlayer, FName Entry, const FAdventureState* Restore);
 	void Enter(FName Id, const FAdventureState* Restore = nullptr);

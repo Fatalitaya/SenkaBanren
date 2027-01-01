@@ -151,7 +151,7 @@ namespace AdventureRoutes
 			{
 				// Fold plain dialogue chains, preserving the weakest evidence along the path.
 				// Seeing both endpoints never proves that this particular choice was taken.
-				ETrail Trail = TrailOf({ Id, To, ChoiceIndex });
+				ETrail Trail = TrailOf({ Id, To, ChoiceIndex, ChoiceIndex == INDEX_NONE ? NAME_None : Beat.Choices[ChoiceIndex].ChoiceId });
 				if (ChoiceIndex != INDEX_NONE && Trail != ETrail::Unknown)
 					Caption = Beat.Choices[ChoiceIndex].Label.ToString();
 				while (const auto* Next = Chapter.Beats.Find(To))

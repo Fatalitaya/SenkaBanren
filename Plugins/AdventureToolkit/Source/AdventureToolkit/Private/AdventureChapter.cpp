@@ -1,4 +1,5 @@
 #include "AdventureChapter.h"
+#include "AdventureStorySession.h"
 #include "Animation/AnimMontage.h"
 
 #if WITH_EDITOR
@@ -56,21 +57,11 @@ bool UAdventureChapter::ValidVariables(const TMap<FName, int32>& Values) const
 
 FAdventureBeat UAdventureChapter::Evaluate(FName Id, const TMap<FName, int32>& Variables) const
 {
-	FAdventureBeat Beat = Beats.FindRef(Id);
-	for (int32 I = 0; I < Beat.Choices.Num(); ++I) Beat.Choices[I].SourceIndex = I;
-	Beat.Choices.RemoveAll([&](const FAdventureChoice& Choice)
-	{
-		return Choice.Conditions.ContainsByPredicate([&](const FAdventureCondition& Test) { return !Test.Matches(Variables); });
-	});
-	for (const FAdventureBranch& Branch : Beat.Branches)
-	{
-		if (Branch.Condition.Matches(Variables))
-		{
-			Beat.Next = Branch.Target;
-			break;
-		}
-	}
-	return Beat;
+	FAdventureState State;
+	FAdventureStorySession::Begin(State, *this);
+	State.Node = Id;
+	State.Variables.Append(Variables);
+	return FAdventureStorySession::Evaluate(*this, State);
 }
 
 bool UAdventureChapter::ValidateChapter(TArray<FText>& OutErrors) const
@@ -85,9 +76,35 @@ bool UAdventureChapter::ValidateChapter(TArray<FText>& OutErrors) const
 	{
 		const FText Id = FText::FromName(Pair.Key);
 		const FAdventureBeat& Beat = Pair.Value;
+		auto Known = [&](EAdventureScope Scope, FName Name)
+		{
+			if (Name.IsNone()) return false;
+			switch (Scope)
+			{
+			case EAdventureScope::Run: return InitialVariables.Contains(Name);
+			case EAdventureScope::Chapter: return ChapterVariables.Contains(Name);
+			case EAdventureScope::Scene: return SceneVariables.Contains(Name);
+			case EAdventureScope::World:
+			case EAdventureScope::CharacterActive: return true;
+			default: return false;
+			}
+		};
+		auto ValidateUpdates = [&](const auto& Source)
+		{
+			for (const auto& Change : Source.Changes)
+				if (!Known(Change.Scope, Change.Variable))
+					OutErrors.Add(FText::Format(LOCTEXT("Change", "Invalid change at {0}."), Id));
+			for (const auto& Character : Source.CharacterUpdates)
+				if (Character.CharacterId.IsNone())
+					OutErrors.Add(FText::Format(LOCTEXT("Character", "Missing character ID at {0}."), Id));
+		};
+		ValidateUpdates(Beat);
+		if (Beat.Exit != EAdventureExit::Normal && (!Beat.IsEnding() ||
+			(Beat.Exit == EAdventureExit::SceneExit && Beat.Destination.IsNone())))
+			OutErrors.Add(FText::Format(LOCTEXT("Exit", "Invalid exit at {0}."), Id));
 		auto ValidateCondition = [&](const FAdventureCondition& Condition)
 		{
-			if (Condition.Variable.IsNone() || !InitialVariables.Contains(Condition.Variable) ||
+			if (!Known(Condition.Scope, Condition.Variable) ||
 				!StaticEnum<EAdventureComparison>()->IsValidEnumValue(int64(Condition.Comparison)))
 			{
 				OutErrors.Add(FText::Format(LOCTEXT("Condition", "Invalid condition at {0} on {1}."), Id, FText::FromName(Condition.Variable)));
@@ -104,6 +121,7 @@ bool UAdventureChapter::ValidateChapter(TArray<FText>& OutErrors) const
 		for (const FAdventureBranch& Branch : Beat.Branches)
 		{
 			ValidateCondition(Branch.Condition);
+			for (const auto& Test : Branch.And) ValidateCondition(Test);
 			if (Beat.Next.IsNone() || Branch.Target.IsNone() || !Beats.Contains(Branch.Target))
 			{
 				OutErrors.Add(FText::Format(LOCTEXT("Branch", "Beat {0} needs a valid branch and fallback."), Id));
@@ -125,9 +143,14 @@ bool UAdventureChapter::ValidateChapter(TArray<FText>& OutErrors) const
 		{
 			OutErrors.Add(FText::Format(LOCTEXT("Next", "Beat {0} points to missing beat {1}."), Id, FText::FromName(Beat.Next)));
 		}
+		TSet<FName> Ids;
 		for (int32 Index = 0; Index < Beat.Choices.Num(); ++Index)
 		{
 			const FAdventureChoice& Choice = Beat.Choices[Index];
+			ValidateUpdates(Choice);
+			if (!Choice.ChoiceId.IsNone() && Ids.Contains(Choice.ChoiceId))
+				OutErrors.Add(FText::Format(LOCTEXT("ChoiceId", "Duplicate choice ID at {0}."), Id));
+			Ids.Add(Choice.ChoiceId);
 			for (const auto& Condition : Choice.Conditions) ValidateCondition(Condition);
 			if (!ValidVariables(Choice.Assignments))
 			{
@@ -140,7 +163,8 @@ bool UAdventureChapter::ValidateChapter(TArray<FText>& OutErrors) const
 		}
 	}
 	TSet<FName> Seen;
-	TArray<FName> Pending{ Entry };
+	TArray<FName> Pending = SceneEntries;
+	Pending.Add(Entry);
 	while (!Pending.IsEmpty())
 	{
 		const FName Id = Pending.Pop();
@@ -160,31 +184,12 @@ bool UAdventureChapter::ValidateChapter(TArray<FText>& OutErrors) const
 
 bool UAdventureChapter::ResolveNext(FName From, int32 ChoiceIndex, FName& OutNext) const
 {
-	const FAdventureBeat* Beat = Beats.Find(From);
-	if (!Beat)
-	{
-		return false;
-	}
-	if (Beat->Choices.IsEmpty())
-	{
-		if (ChoiceIndex != INDEX_NONE || (!Beat->Next.IsNone() && !Beats.Contains(Beat->Next)))
-		{
-			return false;
-		}
-		OutNext = Beat->Next;
-		return true;
-	}
-	if (!Beat->Choices.IsValidIndex(ChoiceIndex) || !Beat->Next.IsNone())
-	{
-		return false;
-	}
-	const FName Target = Beat->Choices[ChoiceIndex].Target;
-	if (Target.IsNone() || !Beats.Contains(Target))
-	{
-		return false;
-	}
-	OutNext = Target;
-	return true;
+	if (!Beats.Contains(From)) return false;
+	FAdventureState State;
+	FAdventureStorySession::Begin(State, *this);
+	FAdventureStorySession::Enter(State, *this, From, 0);
+	FAdventureChoice Choice;
+	return FAdventureStorySession::ResolveNext(*this, State, ChoiceIndex, OutNext, Choice);
 }
 
 #if WITH_EDITOR

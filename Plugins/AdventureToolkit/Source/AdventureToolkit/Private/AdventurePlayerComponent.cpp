@@ -79,9 +79,16 @@ bool UAdventurePlayerComponent::Open(APlayerController* Controller, UAdventureCh
 	Player = SequencePlayer;
 	ActiveChapter = Chapter;
 	Panel->Style(FontFactor, Alpha);
-	Progress.Variables = Chapter->InitialVariables;
-	Enter(Entry, Restore);
+	if (Restore) Progress = *Restore;
+	else FAdventureStorySession::Begin(Progress, *Chapter);
+	Enter(Entry, Restore && !Restore->Node.IsNone() ? Restore : nullptr);
 	return true;
+}
+
+bool UAdventurePlayerComponent::OpenRun(APlayerController* Controller, UAdventureChapter* Chapter,
+	ULevelSequencePlayer* Sequence, FName Entry, const FAdventureState& Run)
+{
+	return Open(Controller, Chapter, Sequence, Entry, &Run);
 }
 
 bool UAdventurePlayerComponent::ShowLine(APlayerController* Controller, const FAdventureBeat& Line, ULevelSequencePlayer* SequencePlayer)
@@ -126,14 +133,14 @@ bool UAdventurePlayerComponent::StartChapter(UAdventureChapter* Chapter)
 	}
 	CloseDialogue();
 	ActiveChapter = Chapter;
-	Progress.Variables = Chapter->InitialVariables;
+	FAdventureStorySession::Begin(Progress, *Chapter);
 	Enter(Chapter->Entry);
 	return true;
 }
 
 bool UAdventurePlayerComponent::GetCurrentBeat(FAdventureBeat& OutBeat) const
 {
-	OutBeat = ActiveChapter ? ActiveChapter->Evaluate(CurrentBeat, Progress.Variables) : FAdventureBeat();
+	OutBeat = ActiveChapter ? FAdventureStorySession::Evaluate(*ActiveChapter, Progress) : FAdventureBeat();
 	return ActiveChapter && ActiveChapter->Beats.Contains(CurrentBeat);
 }
 
@@ -258,25 +265,8 @@ bool UAdventurePlayerComponent::Choose(int32 ChoiceIndex)
 
 bool UAdventurePlayerComponent::Step(int32 ChoiceIndex)
 {
-	FAdventureBeat Beat;
-	if (!GetCurrentBeat(Beat)) return false;
-	const bool bChoice = Beat.Choices.IsValidIndex(ChoiceIndex);
-	if (!bChoice && (!Beat.Choices.IsEmpty() || ChoiceIndex != INDEX_NONE)) return false;
-	const FName Next = bChoice ? Beat.Choices[ChoiceIndex].Target : Beat.Next;
-	const FAdventureBeat* Target = ActiveChapter->Beats.Find(Next);
-	if ((!Next.IsNone() && !Target) || (Panel && Target && !CanPlayCue(*Target, Player))) return false;
-	if (Target)
-	{
-		const FAdventureRouteStep Edge{CurrentBeat, Next, bChoice ? Beat.Choices[ChoiceIndex].SourceIndex : INDEX_NONE};
-		// Keep the latest transition at the back without growing saves on loops.
-		Progress.Traversed.RemoveSingle(Edge);
-		Progress.Traversed.Add(Edge);
-	}
-	if (bChoice)
-	{
-		Progress.Variables.Append(Beat.Choices[ChoiceIndex].Assignments);
-		Progress.Decisions.Add(Next);
-	}
+	FName Next;
+	if (!ActiveChapter || !FAdventureStorySession::Step(*ActiveChapter, Progress, ChoiceIndex, Next)) return false;
 	Enter(Next);
 	return true;
 }
@@ -285,26 +275,16 @@ void UAdventurePlayerComponent::Enter(FName Id, const FAdventureState* Restore)
 {
 	if (Id.IsNone())
 	{
+		Completed = ExportState();
 		CloseDialogue();
 		OnFinished.Broadcast();
 		return;
 	}
 	CurrentBeat = Id;
 	if (Restore) Progress = *Restore;
-	else
-	{
-		Progress.Chapter = ActiveChapter->GetChapterId();
-		Progress.Node = Id;
-		Progress.Variables.Append(ActiveChapter->Beats.FindChecked(Id).Assignments);
-	}
-	const FAdventureBeat Beat = ActiveChapter->Evaluate(Id, Progress.Variables);
+	else FAdventureStorySession::Enter(Progress, *ActiveChapter, Id, HistoryLimit);
+	const FAdventureBeat Beat = FAdventureStorySession::Evaluate(*ActiveChapter, Progress);
 	FullLine = Beat.Line.ToString();
-	if (!Restore && HistoryLimit > 0)
-	{
-		const FString Speaker = Beat.SpeakerName().ToString();
-		Progress.History.Add(Speaker.IsEmpty() ? FullLine : Speaker + TEXT("   ") + FullLine);
-		if (Progress.History.Num() > HistoryLimit) Progress.History.RemoveAt(0, Progress.History.Num() - HistoryLimit);
-	}
 	if (Player && (Restore || Beat.Cue != EAdventureCue::None))
 	{
 		Player->Pause();

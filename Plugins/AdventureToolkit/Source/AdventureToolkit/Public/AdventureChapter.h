@@ -6,6 +6,8 @@
 
 class ULevelSequence;
 class UAnimMontage;
+class UAnimSequence;
+class USoundBase;
 
 /** One asset per character. Emotion names are project-defined, e.g. Joy, Anger, Sorrow or Delight. */
 UCLASS(BlueprintType)
@@ -16,6 +18,10 @@ class ADVENTURETOOLKIT_API UAdventureCharacter : public UDataAsset
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character")
 	FText DisplayName;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character") FName CharacterId;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character") TSoftClassPtr<AActor> DefaultActorClass;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character") TMap<FName,TSoftObjectPtr<UAnimSequence>> Actions;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character") TMap<FName,FRotator> Poses;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Character")
 	FLinearColor NameColor = FLinearColor(0.98f, 0.74f, 0.35f);
@@ -33,6 +39,40 @@ enum class EAdventureCue : uint8
 	None,
 	HoldFrame,
 	PlayFromFrame
+};
+
+UENUM(BlueprintType)
+enum class EAdventureExit : uint8 { Normal, ChapterResult, SceneExit, Finale };
+
+UENUM(BlueprintType)
+enum class EAdventureScope : uint8 { Run, Chapter, Scene, World, CharacterActive };
+
+USTRUCT(BlueprintType)
+struct ADVENTURETOOLKIT_API FAdventureCharacterState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName CharacterId;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bActive = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bVisible = true;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TMap<FName,int32> Relationships;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TSet<FName> Knowledge;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TSet<FName> Flags;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Appearance;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Pose;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Action;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Emotion;
+};
+
+USTRUCT(BlueprintType)
+struct ADVENTURETOOLKIT_API FAdventureChange
+{
+	GENERATED_BODY()
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Variable;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) EAdventureScope Scope = EAdventureScope::Run;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) int32 Value = 0;
+	/** Add a signed delta instead of replacing the value. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) bool bAdd = false;
 };
 
 UENUM(BlueprintType)
@@ -55,6 +95,7 @@ struct ADVENTURETOOLKIT_API FAdventureCondition
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
 	int32 Value = 0;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) EAdventureScope Scope = EAdventureScope::Run;
 	bool Matches(const TMap<FName, int32>& Variables) const;
 };
 
@@ -68,6 +109,7 @@ struct ADVENTURETOOLKIT_API FAdventureBranch
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
 	FName Target;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FAdventureCondition> And;
 };
 
 USTRUCT(BlueprintType)
@@ -88,6 +130,9 @@ struct ADVENTURETOOLKIT_API FAdventureChoice
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
 	TMap<FName, int32> Assignments;
 
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName ChoiceId;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FAdventureChange> Changes;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FAdventureCharacterState> CharacterUpdates;
 	// Populated on evaluated copies only. Different choices may share one target.
 	int32 SourceIndex = INDEX_NONE;
 };
@@ -120,6 +165,13 @@ struct ADVENTURETOOLKIT_API FAdventureBeat
 	/** Absolute display frame, including any non-zero playback range start. */
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Shot", meta=(EditCondition="Cue != EAdventureCue::None"))
 	int32 SequenceFrame = 0;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName ShotId;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TSoftObjectPtr<USoundBase> Sound;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FAdventureChange> Changes;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) TArray<FAdventureCharacterState> CharacterUpdates;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) EAdventureExit Exit = EAdventureExit::Normal;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite) FName Destination;
 
 	FText SpeakerName() const;
 
@@ -159,6 +211,9 @@ public:
 	/** Set explicitly to keep saves valid across asset renames. */
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story")
 	FName ChapterId;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TMap<FName,int32> ChapterVariables;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TMap<FName,int32> SceneVariables;
+	UPROPERTY(EditAnywhere, BlueprintReadOnly) TArray<FName> SceneEntries;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story")
 	TMap<FName, int32> InitialVariables;
