@@ -98,6 +98,11 @@ public:
 	TWeakObjectPtr<class AAdventureSceneDirector> Director;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
+	// A carried run has no current node. A restore already contains entry effects.
+	bool OpenRun(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* Sequence,
+		FName Entry, const FAdventureState& Run);
+	const FAdventureState& GetCompletedState() const { return Completed; }
+
 private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAdventureDialogueWidget> Panel;
@@ -111,13 +116,6 @@ private:
 	UPROPERTY(Transient)
 	TObjectPtr<UAdventureChapter> ActiveChapter;
 
-public:
-	// A carried run has no current node. A restore already contains entry effects.
-	bool OpenRun(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* Sequence,
-		FName Entry, const FAdventureState& Run);
-	const FAdventureState& GetCompletedState() const { return Completed; }
-
-private:
 	FAdventureState Completed;
 	bool Step(int32 ChoiceIndex);
 	bool Open(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* SequencePlayer, FName Entry, const FAdventureState* Restore);

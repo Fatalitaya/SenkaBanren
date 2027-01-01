@@ -11,23 +11,21 @@ namespace
 	T* LoadWithBackup(const FString& Name)
 	{
 		if (auto* Object = AdventureSave::Decode<T>(Name)) return Object;
-		if (UGameplayStatics::DoesSaveGameExist(Name, 0))
-		{
-			TArray<uint8> Bytes;
-			if (UGameplayStatics::LoadDataFromSlot(Bytes, Name, 0))
-			{
-				const FString Bad = Name + TEXT("_Corrupt_") + FGuid::NewGuid().ToString();
-				UGameplayStatics::SaveDataToSlot(Bytes, Bad, 0);
-			}
-		}
 		return AdventureSave::Decode<T>(Name + TEXT("_Backup"));
 	}
 
 	template<class T>
 	bool SaveWithBackup(T* Object, const FString& Name)
 	{
-		if (auto* Last = AdventureSave::Decode<T>(Name))
-			if (!AdventureSave::SaveProfile(Last, Name + TEXT("_Backup"))) return false;
+		if (UGameplayStatics::DoesSaveGameExist(Name, 0))
+		{
+			// Never replace a damaged original unless its exact bytes are safe elsewhere.
+			TArray<uint8> Bytes;
+			if (!UGameplayStatics::LoadDataFromSlot(Bytes, Name, 0)) return false;
+			const FString Copy = AdventureSave::DecodeBytes<T>(Bytes)
+				? Name + TEXT("_Backup") : Name + TEXT("_Corrupt_") + FGuid::NewGuid().ToString();
+			if (!UGameplayStatics::SaveDataToSlot(Bytes, Copy, 0)) return false;
+		}
 		return AdventureSave::SaveProfile(Object, Name);
 	}
 
@@ -127,7 +125,7 @@ bool UAdventureSaveSubsystem::Compatible(FAdventureState& State, int32 Version) 
 	if (Game->Campaign)
 	{
 		const auto* Scene = Journey->Scene(State.Chapter, State.Scene);
-		if (!Scene || Scene->Map.IsNull()) return false;
+		if (!Scene || Scene->Map.IsNull() || !FPackageName::DoesPackageExist(Scene->Map.ToSoftObjectPath().GetLongPackageName())) return false;
 		State.Scene = Scene->SceneId;
 		if (State.ShotId.IsNone()) State.ShotId = Scene->DefaultShot;
 		if (!State.ShotId.IsNone() && !Scene->Shots.Contains(State.ShotId)) return false;

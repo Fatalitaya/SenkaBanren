@@ -18,10 +18,9 @@ namespace AdventureSave
 	}
 
 	template<class T>
-	T* Decode(const FString& Name)
+	T* DecodeBytes(TArray<uint8> Data)
 	{
-		TArray<uint8> Data;
-		if (!UGameplayStatics::LoadDataFromSlot(Data,Name,0) || Data.Num() <= sizeof(uint32)) return nullptr;
+		if (Data.Num() <= sizeof(uint32)) return nullptr;
 		uint32 Checksum;
 		FMemory::Memcpy(&Checksum,Data.GetData()+Data.Num()-sizeof(Checksum),sizeof(Checksum));
 		Data.SetNum(Data.Num()-sizeof(Checksum),EAllowShrinking::No);
@@ -34,6 +33,14 @@ namespace AdventureSave
 		FObjectAndNameAsStringProxyArchive Archive(Reader,true);
 		Object->Serialize(Archive);
 		return Archive.IsError() ? nullptr : Object;
+	}
+
+	template<class T>
+	T* Decode(const FString& Name)
+	{
+		TArray<uint8> Data;
+		if (!UGameplayStatics::DoesSaveGameExist(Name,0) || !UGameplayStatics::LoadDataFromSlot(Data,Name,0)) return nullptr;
+		return DecodeBytes<T>(MoveTemp(Data));
 	}
 
 	inline bool SaveProfile(USaveGame* Object,const FString& Name)

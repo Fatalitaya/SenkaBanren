@@ -226,8 +226,11 @@ bool UAdventureSaveSubsystem::SaveSlot(EAdventureRecordType Type, int32 Index, b
 			if (!Candidate->bExists || Candidate->Valid()) break;
 		}
 	}
+	if (Index < 0 || Index >= Count(Type)) return false;
+	if (Type == EAdventureRecordType::Manual) ReadSlot(Type,Index);
 	const FAdventureSlot* Existing = Find(Type,Index);
-	if (!Existing || (Existing->bExists && (!Existing->Valid() || IsReplaying())) || (Type == EAdventureRecordType::Manual && (IsSaving() || (Existing->bExists && !bOverwrite)))) return false;
+	if (!Existing || (Existing->bExists && (!Existing->Valid() || IsReplaying()))) return false;
+	if (Type == EAdventureRecordType::Manual && (IsSaving() || (Existing->bExists && !bOverwrite))) return false;
 	auto* Record = NewObject<UAdventureRecord>(this);
 	Record->Version = RecordVersion;
 	auto& Slot = Record->Slot;

@@ -86,7 +86,7 @@ UAdventurePlayerComponent* UAdventureStorySubsystem::Bind(APlayerController* Con
 	const FString Map = UGameplayStatics::GetCurrentLevelName(Controller, true);
 	AAdventureSceneDirector* Director = Registered.Get();
 	UAdventurePlayerComponent* Player = Legacy.Get();
-	auto* Chapter = FirstChapter();
+	auto* Chapter = Game->Campaign ? nullptr : FirstChapter();
 	ULevelSequencePlayer* Sequence = nullptr;
 	if (Game->Campaign)
 	{
@@ -147,13 +147,14 @@ bool UAdventureStorySubsystem::Start(APlayerController* Controller, UAdventurePl
 	const auto* Definition = Scene(State.Chapter, State.Scene);
 	const FName Entry = bRestore ? State.Node : Definition ? Definition->Entry : Chapter->Entry;
 	if (!Player->OpenRun(Controller, Chapter, Sequence, Entry, State)) return false;
-	if (!bRestore && Game->OpeningSound && Chapter == FirstChapter() && State.History.IsEmpty())
+	if (!bRestore && Game->OpeningSound && State.History.IsEmpty() && Chapter == FirstChapter())
 		UGameplayStatics::PlaySound2D(this, Game->OpeningSound);
 	return true;
 }
 
 void UAdventureStorySubsystem::Finish(const FAdventureState& State)
 {
+	Game->GetSubsystem<UAdventureSaveSubsystem>()->Flush();
 	const auto* Chapter = Book(State.Chapter);
 	const auto* Last = Chapter ? Chapter->Beats.Find(State.Node) : nullptr;
 	if (Game->Campaign && Last && (Last->Exit == EAdventureExit::ChapterResult || Last->Exit == EAdventureExit::SceneExit))

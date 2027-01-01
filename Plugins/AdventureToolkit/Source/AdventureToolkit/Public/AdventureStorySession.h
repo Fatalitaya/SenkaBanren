@@ -45,6 +45,14 @@ struct ADVENTURETOOLKIT_API FAdventureRouteStep
 	}
 };
 
+USTRUCT()
+struct FAdventureChapterTrail
+{
+	GENERATED_BODY()
+	UPROPERTY() TArray<FAdventureRouteStep> Steps;
+	UPROPERTY() TMap<FName,int32> Visits;
+};
+
 USTRUCT(BlueprintType)
 struct ADVENTURETOOLKIT_API FAdventureRunState
 {
@@ -59,6 +67,7 @@ struct ADVENTURETOOLKIT_API FAdventureRunState
 	UPROPERTY(BlueprintReadOnly) FGuid RunId;
 	UPROPERTY(BlueprintReadOnly) FName Scene;
 	UPROPERTY(BlueprintReadOnly) TArray<FAdventureDecision> DecisionHistory;
+	UPROPERTY() TMap<FName,FAdventureChapterTrail> PreviousTrails;
 	UPROPERTY(BlueprintReadOnly) TMap<FName,int32> Visits;
 	UPROPERTY(BlueprintReadOnly) TMap<FName,int32> ChapterVariables;
 	UPROPERTY(BlueprintReadOnly) TMap<FName,int32> SceneVariables;

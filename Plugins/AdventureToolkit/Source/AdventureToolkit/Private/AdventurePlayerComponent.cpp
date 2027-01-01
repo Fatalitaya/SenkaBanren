@@ -172,6 +172,7 @@ bool UAdventurePlayerComponent::RestoreNode(APlayerController* Controller, UAdve
 	ULevelSequencePlayer* SequencePlayer, const FAdventureState& State)
 {
 	if (!Chapter || State.Chapter != Chapter->GetChapterId() || !Chapter->Beats.Contains(State.Node) ||
+		State.History.Num() > FAdventureStorySession::MaxHistory ||
 		State.Variables.Num() != Chapter->InitialVariables.Num() || !Chapter->ValidVariables(State.Variables) ||
 		State.bHasSequence != (SequencePlayer != nullptr) ||
 		(SequencePlayer && (!FMath::IsFinite(State.Frame) || State.Frame < SequencePlayer->GetStartTime().Time.AsDecimal()

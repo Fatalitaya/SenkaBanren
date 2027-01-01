@@ -51,10 +51,14 @@ void FAdventureStorySession::Begin(FAdventureState& State, const UAdventureChapt
 	if (!State.RunId.IsValid()) State.RunId = FGuid::NewGuid();
 	if (State.Chapter != Book.GetChapterId())
 	{
+		if (!State.Chapter.IsNone())
+			State.PreviousTrails.Add(State.Chapter, {MoveTemp(State.Traversed), MoveTemp(State.Visits)});
 		State.Chapter = Book.GetChapterId();
 		State.ChapterVariables = Book.ChapterVariables;
-		State.Traversed.Reset();
-		State.Visits.Reset();
+		auto Trail = State.PreviousTrails.FindRef(State.Chapter);
+		State.PreviousTrails.Remove(State.Chapter);
+		State.Traversed = MoveTemp(Trail.Steps);
+		State.Visits = MoveTemp(Trail.Visits);
 	}
 	for (const auto& Pair : Book.InitialVariables) State.Variables.FindOrAdd(Pair.Key, Pair.Value);
 	State.Scene = Scene.IsNone() ? State.Chapter : Scene;

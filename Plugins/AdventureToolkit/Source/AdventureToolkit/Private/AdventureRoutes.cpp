@@ -120,7 +120,7 @@ namespace AdventureRoutes
 			const bool bKnown = Active.Contains(Id) || Progress.Seen.Contains(Id);
 			if (Run && Run->Node == Id) Chart.Current = Number;
 			Node.Trail = Active.Contains(Id) ? ETrail::Current : bKnown ? ETrail::Explored : ETrail::Unknown;
-			if (Beat.IsEnding())
+			if (Beat.IsEnding() && Beat.Exit != EAdventureExit::SceneExit)
 			{
 				++Chart.Endings;
 				if (Progress.Endings.Contains(Id)) ++Chart.Unlocked;
@@ -133,7 +133,8 @@ namespace AdventureRoutes
 
 			const auto* State = Progress.Routes.Find(Id);
 			Node.bReplay = State && State->Node == Id && State->Chapter == Chapter.GetChapterId();
-			if (Beat.IsEnding()) Node.Type = TEXT("结局");
+			if (Beat.Exit == EAdventureExit::SceneExit) Node.Type = TEXT("转场");
+			else if (Beat.IsEnding()) Node.Type = TEXT("结局");
 			else if (!Beat.Choices.IsEmpty()) Node.Type = TEXT("选择");
 			else if (!Beat.Branches.IsEmpty()) Node.Type = TEXT("条件分支");
 			else if (Id == Chapter.Entry) Node.Type = TEXT("起点");
@@ -145,6 +146,7 @@ namespace AdventureRoutes
 		};
 
 		NodeFor(Chapter.Entry);
+		for (const auto Id : Chapter.SceneEntries) if (Chapter.Beats.Contains(Id)) NodeFor(Id);
 		for (int32 I = 0; I < Chart.Nodes.Num(); ++I)
 		{
 			const FName Id = Chart.Nodes[I].Id;
@@ -322,7 +324,14 @@ void AAdventurePlayerController::DrawRoutes(bool bKeepFocus)
 		View = NewObject<UAdventureProgress>();
 		Library->PopulateView(*View, Book.GetChapterId());
 	}
-	const auto Chart = AdventureRoutes::Build(Book, *View, bCurrentChapter && Story ? &Story->GetState() : nullptr);
+	FAdventureState PreviousRun;
+	const FAdventureState* Run = Story ? &Story->GetState() : nullptr;
+	if (!bCurrentChapter && Run)
+	{
+		PreviousRun.Traversed = Run->PreviousTrails.FindRef(Book.GetChapterId()).Steps;
+		Run = &PreviousRun;
+	}
+	const auto Chart = AdventureRoutes::Build(Book, *View, Run);
 	Menu->Heading->SetText(FText::FromString(TEXT("剧情路线    /    ") + Book.Title.ToString()));
 	Menu->Notes->SetText(FText::FromString(FString::Printf(
 		TEXT("已解锁结局 %d / %d     青色线表示本轮路线，虚线表示尚无记录。选择标有「回放」的节点可重玩。"), Chart.Unlocked, Chart.Endings)));
