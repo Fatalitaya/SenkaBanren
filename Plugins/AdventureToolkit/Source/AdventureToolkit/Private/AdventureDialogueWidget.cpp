@@ -2,6 +2,7 @@
 
 #include "AdventurePlayerComponent.h"
 #include "Components/Button.h"
+#include "Components/Border.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 
@@ -54,6 +55,7 @@ bool UAdventureDialogueWidget::Prepare(int32 MaxChoices)
 	{
 		DefaultSpeakerColor = SpeakerText->GetColorAndOpacity();
 	}
+	BaseSize = LineText->GetFont().Size;
 	ChoicesPanel->ClearChildren();
 	if (MaxChoices == 0)
 	{
@@ -109,20 +111,44 @@ void UAdventureDialogueWidget::Present(UAdventurePlayerComponent* Player, const 
 		}
 	}
 
-	if (HistoryButton && HistoryPanel && HistoryLimit > 0)
-	{
-		History.Insert(Name.IsEmpty() ? Beat.Line : FText::Format(LOCTEXT("Log", "{0}   {1}"), Name, Beat.Line), 0);
-		if (History.Num() > HistoryLimit)
-		{
-			History.SetNum(HistoryLimit);
-		}
-	}
 	ShowDialogueBody();
 	OnDialogueUpdated(Beat);
 }
 
+void UAdventureDialogueWidget::Style(float Scale, float Opacity)
+{
+	auto Font = LineText->GetFont();
+	Font.Size = FMath::RoundToInt(BaseSize * Scale);
+	LineText->SetFont(Font);
+	if (DialogueBackground)
+	{
+		FLinearColor Color = DialogueBackground->GetBrushColor();
+		Color.A = Opacity;
+		DialogueBackground->SetBrushColor(Color);
+	}
+}
+
+void UAdventureDialogueWidget::Reveal(const FString& Text, bool bComplete)
+{
+	LineText->SetText(FText::FromString(Text));
+	if (ContinueButton->GetVisibility() == ESlateVisibility::Collapsed)
+	{
+		ChoicesPanel->SetVisibility(bComplete ? ESlateVisibility::SelfHitTestInvisible : ESlateVisibility::Hidden);
+	}
+}
+
 void UAdventureDialogueWidget::ShowHistory()
 {
+	if (!Session.IsValid()) return;
+	if (Session->OnHistoryRequested.IsBound())
+	{
+		Session->OnHistoryRequested.Broadcast();
+		return;
+	}
+	Session->SetReadingPaused(true);
+	TArray<FText> History;
+	const auto& Log = Session->GetState().History;
+	for (int32 I = Log.Num()-1; I >= 0 && History.Num() < HistoryLimit; --I) History.Add(FText::FromString(Log[I]));
 	HistoryPanel->HistoryText->SetText(FText::Join(FText::FromString(TEXT("\n\n")), History));
 	DialogueBody->SetVisibility(ESlateVisibility::Collapsed);
 	HistoryPanel->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
@@ -130,6 +156,7 @@ void UAdventureDialogueWidget::ShowHistory()
 
 void UAdventureDialogueWidget::ShowDialogueBody()
 {
+	if (Session.IsValid()) Session->SetReadingPaused(false);
 	DialogueBody->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
 	if (HistoryPanel)
 	{

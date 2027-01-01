@@ -84,4 +84,50 @@ bool FAdventureCharacterTest::RunTest(const FString& Parameters)
 	return true;
 }
 
+IMPLEMENT_SIMPLE_AUTOMATION_TEST(FAdventureStateTest, "Plugins.AdventureToolkit.State",
+	EAutomationTestFlags::EditorContext | EAutomationTestFlags::EngineFilter)
+
+bool FAdventureStateTest::RunTest(const FString& Parameters)
+{
+	auto* Script = NewObject<UAdventureChapter>();
+	Script->InitialVariables.Add("Signal",0);
+	auto& Start = Script->Beats.Add(Script->Entry);
+	Start.Choices.Add({FText::FromString(TEXT("Call")),TEXT("Relay")});
+	Start.Choices[0].Assignments.Add("Signal",1);
+	Start.Choices.Add({FText::FromString(TEXT("Wait")),TEXT("Relay")});
+	Start.Choices[1].Conditions.Add({TEXT("Signal"),EAdventureComparison::Equal,1});
+	auto& Relay = Script->Beats.Add("Relay");
+	Relay.Next = "Silence";
+	Relay.Branches.Add({{TEXT("Signal"),EAdventureComparison::AtLeast,1},TEXT("Reply")});
+	Script->Beats.Add("Reply");
+	Script->Beats.Add("Silence");
+	auto* Player = NewObject<UAdventurePlayerComponent>();
+	TestTrue(TEXT("Start"),Player->StartChapter(Script));
+	FAdventureBeat Beat;
+	Player->GetCurrentBeat(Beat);
+	TestEqual(TEXT("Hidden choice"),Beat.Choices.Num(),1);
+	const auto Fork = Player->ExportState();
+	TestTrue(TEXT("Select"),Player->Choose(0));
+	const auto Saved = Player->ExportState();
+	TestTrue(TEXT("Condition"),Player->Advance());
+	TestEqual(TEXT("Conditional target"),Player->CurrentBeat,FName("Reply"));
+	TestTrue(TEXT("Restore"),Player->RestoreNode(nullptr,Script,nullptr,Saved));
+	TestEqual(TEXT("History not duplicated"),Player->GetState().History.Num(),2);
+	TestEqual(TEXT("Choice record"),Player->GetState().Decisions.Num(),1);
+	TestTrue(TEXT("Rewind"),Player->RestoreNode(nullptr,Script,nullptr,Fork));
+	TestEqual(TEXT("Rewind variable"),Player->GetState().Variables.FindRef("Signal"),0);
+	TestTrue(TEXT("Rewind decisions"),Player->GetState().Decisions.IsEmpty());
+	FAdventureState Missing = Fork;
+	Missing.Node = "Unknown";
+	TestFalse(TEXT("Reject stale save"),Player->RestoreNode(nullptr,Script,nullptr,Missing));
+	TestEqual(TEXT("Rejected restore preserves state"),Player->CurrentBeat,Script->Entry);
+	TArray<FText> Errors;
+	Script->Beats.Add("Island");
+	TestFalse(TEXT("Unreachable"),Script->ValidateChapter(Errors));
+	Script->Beats.Remove("Island");
+	Script->Beats.FindChecked("Relay").Branches[0].Condition.Variable = "Unknown";
+	TestFalse(TEXT("Invalid condition"),Script->ValidateChapter(Errors));
+	return true;
+}
+
 #endif

@@ -35,6 +35,41 @@ enum class EAdventureCue : uint8
 	PlayFromFrame
 };
 
+UENUM(BlueprintType)
+enum class EAdventureComparison : uint8
+{
+	Equal, NotEqual, Less, AtLeast
+};
+
+USTRUCT(BlueprintType)
+struct ADVENTURETOOLKIT_API FAdventureCondition
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	FName Variable;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	EAdventureComparison Comparison = EAdventureComparison::Equal;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	int32 Value = 0;
+
+	bool Matches(const TMap<FName, int32>& Variables) const;
+};
+
+USTRUCT(BlueprintType)
+struct ADVENTURETOOLKIT_API FAdventureBranch
+{
+	GENERATED_BODY()
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	FAdventureCondition Condition;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	FName Target;
+};
+
 USTRUCT(BlueprintType)
 struct ADVENTURETOOLKIT_API FAdventureChoice
 {
@@ -45,6 +80,13 @@ struct ADVENTURETOOLKIT_API FAdventureChoice
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story")
 	FName Target;
+
+	/** All conditions must pass. Keep at least one unconditional choice. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	TArray<FAdventureCondition> Conditions;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	TMap<FName, int32> Assignments;
 };
 
 USTRUCT(BlueprintType)
@@ -84,6 +126,22 @@ struct ADVENTURETOOLKIT_API FAdventureBeat
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story", meta=(TitleProperty="Label"))
 	TArray<FAdventureChoice> Choices;
+
+	/** First matching target wins. Next is the fallback. */
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	TArray<FAdventureBranch> Branches;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	TMap<FName, int32> Assignments;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	bool bCheckpoint = false;
+
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Story")
+	FText RouteTitle;
+
+	bool IsEnding() const { return Next.IsNone() && Choices.IsEmpty() && Branches.IsEmpty(); }
+	bool IsKey() const { return bCheckpoint || !Choices.IsEmpty() || IsEnding(); }
 };
 
 UCLASS(BlueprintType)
@@ -94,6 +152,16 @@ class ADVENTURETOOLKIT_API UAdventureChapter : public UDataAsset
 public:
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story")
 	FText Title;
+
+	/** Set explicitly to keep saves valid across asset renames. */
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story")
+	FName ChapterId;
+
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story")
+	TMap<FName, int32> InitialVariables;
+
+	UFUNCTION(BlueprintPure, Category="Adventure")
+	FName GetChapterId() const { return ChapterId.IsNone() ? GetFName() : ChapterId; }
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category="Story")
 	FName Entry = TEXT("Start");
@@ -109,6 +177,8 @@ public:
 
 	/** INDEX_NONE advances a linear beat. A successful empty result means the story ended. */
 	bool ResolveNext(FName From, int32 ChoiceIndex, FName& OutNext) const;
+	FAdventureBeat Evaluate(FName Id, const TMap<FName, int32>& Variables) const;
+	bool ValidVariables(const TMap<FName, int32>& Values) const;
 
 #if WITH_EDITOR
 	virtual EDataValidationResult IsDataValid(FDataValidationContext& Context) const override;

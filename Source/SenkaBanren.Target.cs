@@ -11,7 +11,7 @@ public class SenkaBanrenTarget : TargetRules
 		Type = TargetType.Game;
 		DefaultBuildSettings = BuildSettingsVersion.V8;
 		IncludeOrderVersion = EngineIncludeOrderVersion.Unreal5_9;
-		ExtraModuleNames.Add("SenkaBanren");
+		ExtraModuleNames.Add("UnrealGame");
 
 		// Only trim the Win64 game. Keep the editor's tools and import pipeline intact.
 		if (Target.Platform == UnrealTargetPlatform.Win64)

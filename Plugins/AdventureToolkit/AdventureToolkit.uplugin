@@ -6,6 +6,9 @@
 	"Description": "Author and preview branching dialogue with optional 3D shots.",
 	"Category": "Gameplay",
 	"CanContainContent": false,
+	"Plugins": [
+		{ "Name": "EnhancedInput", "Enabled": true }
+	],
 	"Modules": [
 		{
 			"Name": "AdventureToolkit",

@@ -123,6 +123,17 @@ bool FCheckAdventureDialogue::Update()
 	Test->TestEqual(TEXT("Leave cursor alone"), bool(Controller->bShowMouseCursor), bOriginalCursor);
 	Test->TestTrue(TEXT("Playback resumed"), Player->IsPlaying());
 	Test->TestEqual(TEXT("Play from frame"), Player->GetCurrentTime().Time.GetFrame().Value, 24);
+	Player->SetPlaybackPosition(FMovieSceneSequencePlaybackParams(FFrameTime::FromDecimal(36.25),EUpdatePositionMethod::Jump));
+	Dialogue->SetReadingPaused(true);
+	const auto Saved = Dialogue->ExportState();
+	Test->TestTrue(TEXT("Paused overlay remembers playing"),Saved.bPlaying && !Player->IsPlaying());
+	auto* Original = NewObject<UAdventureChapter>();
+	Original->ChapterId = Saved.Chapter;
+	Original->Beats.Add(Original->Entry,Line);
+	Test->TestTrue(TEXT("Restore mid-sequence"),Dialogue->RestoreNode(Controller,Original,Player,Saved));
+	Test->TestTrue(TEXT("Fractional frame restored before ticking"),FMath::IsNearlyEqual(Player->GetCurrentTime().Time.AsDecimal(),36.25,0.001));
+	Test->TestTrue(TEXT("Restore resumes playback"),Player->IsPlaying());
+	Test->TestEqual(TEXT("Restore keeps history"),Dialogue->GetState().History.Num(),1);
 	Line.SequenceFrame = 58;
 	Test->TestFalse(TEXT("End frame is exclusive"), Dialogue->ShowLine(Controller, Line, Player));
 	Dialogue->CloseDialogue();

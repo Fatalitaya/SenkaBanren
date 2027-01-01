@@ -3,13 +3,6 @@
 	"EngineAssociation": "{677475F3-404F-3EDD-40E5-AC8080A452F5}",
 	"Category": "",
 	"Description": "",
-	"Modules": [
-		{
-			"Name": "SenkaBanren",
-			"Type": "Runtime",
-			"LoadingPhase": "Default"
-		}
-	],
 	"Plugins": [
 		{
 			"Name": "FullBodyRig",

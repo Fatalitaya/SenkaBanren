@@ -64,7 +64,7 @@ public:
 
 	/** Zero disables history. Entries are scoped to a single presentation. */
 	UPROPERTY(EditDefaultsOnly, BlueprintReadOnly, Category="Dialogue", meta=(ClampMin="0", ClampMax="500"))
-	int32 HistoryLimit = 60;
+	int32 HistoryLimit = 200;
 
 	UFUNCTION(BlueprintCallable, Category="Dialogue")
 	bool Advance();
@@ -105,6 +105,9 @@ private:
 	friend class UAdventurePlayerComponent;
 
 	bool Prepare(int32 MaxChoices);
+	void Reveal(const FString& Text, bool bComplete);
+	void Style(float Scale, float Opacity);
+	int32 BaseSize = 0;
 	void Present(UAdventurePlayerComponent* Player, const FAdventureBeat& Beat);
 
 	UFUNCTION()
@@ -117,6 +120,7 @@ private:
 	void ShowDialogueBody();
 
 	TWeakObjectPtr<UAdventurePlayerComponent> Session;
-	TArray<FText> History;
+	UPROPERTY(meta=(BindWidgetOptional))
+	TObjectPtr<class UBorder> DialogueBackground;
 	FSlateColor DefaultSpeakerColor;
 };

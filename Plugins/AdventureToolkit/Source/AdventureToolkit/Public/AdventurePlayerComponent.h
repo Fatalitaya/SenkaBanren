@@ -7,6 +7,23 @@
 class UAdventureDialogueWidget;
 class ULevelSequencePlayer;
 
+USTRUCT(BlueprintType)
+struct ADVENTURETOOLKIT_API FAdventureState
+{
+	GENERATED_BODY()
+
+	UPROPERTY(BlueprintReadOnly) FName Chapter;
+	UPROPERTY(BlueprintReadOnly) FName Node;
+	UPROPERTY(BlueprintReadOnly) TMap<FName, int32> Variables;
+	UPROPERTY(BlueprintReadOnly) TArray<FName> Decisions;
+	UPROPERTY(BlueprintReadOnly) TArray<FString> History;
+	UPROPERTY(BlueprintReadOnly) double Frame = 0;
+	UPROPERTY(BlueprintReadOnly) bool bHasSequence = false;
+	UPROPERTY(BlueprintReadOnly) bool bPlaying = false;
+	UPROPERTY(BlueprintReadOnly) int32 VisibleCharacters = 0;
+	UPROPERTY(BlueprintReadOnly) double PlaySeconds = 0;
+};
+
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FAdventureBeatEvent, FName, BeatId, const FAdventureBeat&, Beat);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FAdventureEndEvent);
 
@@ -61,6 +78,39 @@ public:
 	UFUNCTION(BlueprintPure, Category="Adventure")
 	bool GetCurrentBeat(FAdventureBeat& OutBeat) const;
 
+	UFUNCTION(BlueprintPure, Category="Adventure")
+	FAdventureState ExportState() const;
+
+	UFUNCTION(BlueprintCallable, Category="Adventure")
+	bool RestoreNode(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* SequencePlayer, const FAdventureState& State);
+
+	UFUNCTION(BlueprintCallable, Category="Adventure")
+	void SetReadingPaused(bool bPause);
+
+	UFUNCTION(BlueprintCallable, Category="Adventure")
+	void SetAutoRead(bool bEnable);
+
+	UFUNCTION(BlueprintCallable, Category="Adventure")
+	void SetFastForward(bool bEnable);
+
+	UFUNCTION(BlueprintCallable, Category="Adventure")
+	void ConfigureReading(float CharactersPerSecond, float Delay, bool bOnlyRead, float FontScale, float Opacity);
+
+	UPROPERTY(BlueprintReadOnly, Category="Adventure") bool bAutoRead = false;
+	UPROPERTY(BlueprintReadOnly, Category="Adventure") bool bFastForward = false;
+	UPROPERTY(BlueprintReadOnly, Category="Adventure") bool bReadingPaused = false;
+	UPROPERTY(BlueprintReadOnly, Category="Adventure") bool bLineComplete = false;
+	UPROPERTY(BlueprintAssignable, Category="Adventure") FAdventureEndEvent OnLineRead;
+	UPROPERTY(BlueprintAssignable, Category="Adventure") FAdventureEndEvent OnHistoryRequested;
+	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Adventure", meta=(ClampMin="0", ClampMax="500")) int32 HistoryLimit = 200;
+
+	/** Seed with the chapter's global read set before opening a session. */
+	UPROPERTY(BlueprintReadWrite, Category="Adventure") TSet<FName> ReadNodes;
+	const FAdventureState& GetState() const { return Progress; }
+	UAdventureDialogueWidget* GetPanel() const { return Panel; }
+	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
+	UAdventurePlayerComponent();
+
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
@@ -77,5 +127,17 @@ private:
 	TObjectPtr<UAdventureChapter> ActiveChapter;
 
 	bool Step(int32 ChoiceIndex);
-	void Enter(FName Id);
+	bool Open(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* SequencePlayer, FName Entry, const FAdventureState* Restore);
+	void Enter(FName Id, const FAdventureState* Restore = nullptr);
+	void Reveal(int32 Count);
+	UPROPERTY(Transient) FAdventureState Progress;
+	FString FullLine;
+	float Speed = 0;
+	float AutoDelay = 2;
+	float FontFactor = 1;
+	float Alpha = .85f;
+	float Elapsed = 0;
+	bool bReadOnly = true;
+	bool bPreviouslyRead = false;
+	bool bResumeSequence = false;
 };
