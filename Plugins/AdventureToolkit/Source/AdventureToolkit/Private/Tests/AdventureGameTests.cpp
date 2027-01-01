@@ -2,6 +2,10 @@
 
 #include "AdventureGameMode.h"
 #include "AdventureGameInstance.h"
+#include "AdventureStorySubsystem.h"
+#include "AdventureSceneDirector.h"
+#include "AdventureSaveCodec.h"
+#include "Components/SkeletalMeshComponent.h"
 #include "AdventureMenuWidget.h"
 #include "AdventureDialogueWidget.h"
 #include "Camera/CameraActor.h"
@@ -175,13 +179,18 @@ class FAdventureJourney : public IAutomationLatentCommand
 	FAdventureJourneyTest* Test;
 	int32 Step = 0;
 	double After = 0;
-	double Limit = FPlatformTime::Seconds()+90;
+	double Limit = FPlatformTime::Seconds()+180;
 	FKey Held;
 	TOptional<FVector2f> MouseDown;
 	int32 OriginalSpeed = 0;
 	FAdventureState Checkpoint;
 	FName Fork;
 	FName FirstEnding;
+	FDateTime BeforeReplay;
+	int32 BeforeReplayAuto = -1;
+	int32 BeforeResumeAuto = -1;
+	FAdventureState Morning;
+	FVector CameraStart = FVector::ZeroVector;
 	TStrongObjectPtr<UAdventurePlayerComponent> LongDialogue;
 	bool bRestart;
 	bool bCaptured = false;
@@ -247,7 +256,7 @@ public:
 		auto* Library = PC->Library.Get();
 		auto* Story = PC->Story.Get();
 		auto* Menu = PC->Menu.Get();
-		const auto* Book = Library->Chapter.Get();
+		const auto* Book = Library->Journey->FirstChapter();
 		if (Fork.IsNone())
 		{
 			for (const auto& Pair : Book->Beats)
@@ -321,9 +330,55 @@ public:
 			return false;
 		}
 		bCaptured=false;
+		auto VerifyMorning = [&](int32 Power)
+		{
+			if (!Test->TestTrue(TEXT("Independent morning map"), Story && Story->Director.IsValid() &&
+				UGameplayStatics::GetCurrentLevelName(PC,true) == TEXT("Lvl_MorningPier") &&
+				Library->Chapter->GetChapterId() == TEXT("MorningPier"))) return false;
+			const auto State = Story->ExportState();
+			auto* Director = Story->Director.Get();
+			const auto* Seven = Director->Characters.FindRef("Seven").Get();
+			const auto* Hull = Director->Objects.FindRef("Docked").Get();
+			const auto* Mesh = Seven ? Seven->FindComponentByClass<USkeletalMeshComponent>() : nullptr;
+			Test->TestTrue(TEXT("Sequencer camera"), Cast<ACameraActor>(PC->GetViewTarget()) && State.ShotId=="Dawn");
+			Test->TestTrue(TEXT("Seven pose and animation"), Mesh && Mesh->bPauseAnims == (Power==1));
+			Test->TestTrue(TEXT("Ferry follows state"), Hull && Hull->IsHidden() == (Power==2));
+			Test->TestEqual(TEXT("Carried Power"), State.Variables.FindRef("Power"),Power);
+			Test->TestEqual(TEXT("Carried Seven"),State.Characters.FindRef("Seven").bActive,Power==2);
+			Test->AddInfo(FString::Printf(TEXT("MorningPier Power=%d node=%s run=%s resume=%d"),
+				Power,*State.Node.ToString(),*State.RunId.ToString(),bRestart));
+			return true;
+		};
+		auto CheckMenu = [&](EAdventureScreen Page)
+		{
+			PC->Open(Page);
+			PC->ToggleFullscreen();
+			Test->TestTrue(TEXT("Preview opened"), PC->Screen == EAdventureScreen::Video);
+			PC->Back();
+			Test->TestTrue(TEXT("Preview returned to page"), PC->Screen == Page);
+			PC->Back();
+			Test->TestTrue(TEXT("Page returned to dialogue"), PC->Screen == EAdventureScreen::Play);
+		};
 		switch (Step++)
 		{
 		case -8:
+			for (const TCHAR* Name : {TEXT("SenkaRecordV1.sav"),TEXT("AdventureRecordV1.sav")})
+			{
+				const FString Fixture = FPaths::ProjectDir()/TEXT("Tests/Fixtures")/Name;
+				TArray<uint8> Bytes;
+				if (!Test->TestTrue(TEXT("Load historical fixture"),FFileHelper::LoadFileToArray(Bytes,*Fixture))) return true;
+				const FString Slot = TEXT("JourneyImport");
+				if (!UGameplayStatics::SaveDataToSlot(Bytes,Slot,0)) { Test->AddError(TEXT("Stage import failed")); return true; }
+				auto* Old = AdventureSave::Decode<UAdventureRecord>(Slot);
+				UGameplayStatics::DeleteGameInSlot(Slot,0);
+				if (!Test->TestTrue(Name,Old && Old->Version==1 && Library->Compatible(Old->Slot.State,1))) return true;
+				const auto& Imported = Old->Slot.State;
+				Test->TestTrue(TEXT("Preserve Echo"),Imported.Node=="Echo" && Imported.Frame>=700 && Imported.bPlaying &&
+					Imported.VisibleCharacters>0 && Imported.History.Num()==8 && Imported.Variables.FindRef("Power")==1);
+				Test->TestTrue(TEXT("Migrate unambiguous choice"),Imported.DecisionHistory.Num()==1 &&
+					Imported.DecisionHistory[0].ChoiceId=="LightBeacon" && Imported.World.FindRef("Docked")==1);
+				Test->AddInfo(FString::Printf(TEXT("Migrated %s to %s"), Name, *Imported.Scene.ToString()));
+			}
 			Test->TestTrue(TEXT("Menu and controls are widget blueprints"),
 				Menu->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint) &&
 				Control(Menu->Options,0)->GetClass()->HasAnyClassFlags(CLASS_CompiledFromBlueprint));
@@ -380,6 +435,14 @@ public:
 				const auto* Slot = Library->Find(EAdventureRecordType::Manual,0);
 				if (!Test->TestTrue(TEXT("Valid manual save"),Slot->Valid())) return true;
 				Checkpoint = Slot->State;
+				Test->TestTrue(TEXT("Global backup recovered both chapters"),Library->Progress->Chapters.Num()==2);
+				BeforeResumeAuto = Library->Latest(EAdventureRecordType::Auto);
+				for (int32 Power : {1,2})
+				{
+					const auto* Saved = Library->Find(EAdventureRecordType::Manual,Power+1);
+					if (!Test->TestTrue(TEXT("Morning save across launches"),Saved->Valid() &&
+						Saved->State.Chapter=="MorningPier" && Saved->State.Variables.FindRef("Power")==Power)) return true;
+				}
 				Test->TestTrue(TEXT("Thumbnail"),Slot->Thumbnail.Num()>100);
 				Test->TestTrue(TEXT("Persistent key"),Library->Settings.Keys[int32(EAdventureKey::Auto)] == EKeys::B);
 				Test->TestEqual(TEXT("Persistent volume"),Library->Settings.Volumes[3],45);
@@ -398,6 +461,7 @@ public:
 			Test->TestTrue(TEXT("New game entered loading"), bSawMapLoad);
 			Test->TestTrue(TEXT("Manual loading survives map exit"), Library->Game->IsLoading());
 			Library->Game->EndLoading();
+			FCoreUObjectDelegates::PreLoadMap.Remove(LoadCheck);
 			Test->TestFalse(TEXT("Manual exit after first draw"), Library->Game->IsLoading());
 			Test->TestEqual(TEXT("Chapter autosave"),Library->Latest(EAdventureRecordType::Auto),0);
 			Test->TestFalse(TEXT("First line still typing"),Story->bLineComplete);
@@ -526,7 +590,7 @@ public:
 			Test->AddInfo(FString::Printf(TEXT("Checkpoint saved %.3f, resumed %.3f"),Checkpoint.Frame,State.Frame));
 			Test->TestTrue(TEXT("Variables restored"),State.Variables.OrderIndependentCompareEqual(Checkpoint.Variables));
 			Test->TestTrue(TEXT("Restores current route across launches"), !State.Traversed.IsEmpty() && State.Traversed == Checkpoint.Traversed);
-			Test->TestEqual(TEXT("Restore skips autosave"),Library->Latest(EAdventureRecordType::Auto),2);
+			Test->TestEqual(TEXT("Restore skips autosave"),Library->Latest(EAdventureRecordType::Auto),BeforeResumeAuto);
 			Advance();
 			break;
 		}
@@ -534,9 +598,24 @@ public:
 			FirstEnding = Story->CurrentBeat;
 			Test->TestTrue(TEXT("First ending"),Library->Progress->Endings.Contains(FirstEnding));
 			Advance();
+			Step=60;
+			break;
+		case 60:
+			if (!VerifyMorning(1)) return true;
+			Advance();
+			Advance();
+			Advance();
+			Advance();
+			FinishLine();
+			Test->TestTrue(TEXT("Conditional repair"),Story->Choose(0));
+			Test->TestEqual(TEXT("Sister route"),Story->CurrentBeat,FName("Reply"));
+			Advance();
+			Step=12;
 			break;
 		case 12:
 			if (!Test->TestTrue(TEXT("Back at title"),!Story)) return true;
+			BeforeReplay = Library->MostRecent().SavedAt;
+			BeforeReplayAuto = Library->Latest(EAdventureRecordType::Auto);
 			if (!Test->TestTrue(TEXT("Replay fork"),Library->Replay(Fork))) return true;
 			break;
 		case 13:
@@ -560,8 +639,15 @@ public:
 		{
 			const int32 Here = PC->Selected;
 			PC->Press(EAdventureKey::Accept);
+			const bool bMultiple = PC->Screen==EAdventureScreen::Snapshots;
+			if (bMultiple) PC->Press(EAdventureKey::Accept);
 			if (!Test->TestTrue(TEXT("Replay requires confirmation"),PC->Screen==EAdventureScreen::Prompt)) return true;
 			PC->Press(EAdventureKey::Cancel);
+			if (bMultiple)
+			{
+				Test->TestTrue(TEXT("Cancel returns to snapshots"),PC->Screen==EAdventureScreen::Snapshots);
+				PC->Back();
+			}
 			Test->TestTrue(TEXT("Cancelling restores focused node"),PC->Screen==EAdventureScreen::Routes && Here==PC->Selected);
 			Tap(EKeys::Escape);
 			Step=38;
@@ -575,7 +661,8 @@ public:
 			break;
 		case 17:
 			Test->TestFalse(TEXT("Normal return"),Story!=nullptr);
-			Test->TestEqual(TEXT("Return autosave"),Library->Latest(EAdventureRecordType::Auto),3);
+			Test->TestEqual(TEXT("Replay exit leaves autosave unchanged"),Library->Latest(EAdventureRecordType::Auto),BeforeReplayAuto);
+			Test->TestTrue(TEXT("Continue preserved"),Library->MostRecent().SavedAt==BeforeReplay);
 			PC->Open(EAdventureScreen::Settings);
 			Step=35;
 			break;
@@ -655,7 +742,44 @@ public:
 			After = Now+1;
 			break;
 		case 29:
-			Test->TestTrue(TEXT("Skip both known beats to title"),PC->Screen==EAdventureScreen::Title);
+			if (!VerifyMorning(1)) return true;
+			Test->TestTrue(TEXT("Load second route across launches"), Library->LoadSlot(EAdventureRecordType::Manual,3));
+			Step=61;
+			break;
+		case 61:
+			if (!VerifyMorning(2)) return true;
+			Test->TestEqual(TEXT("Restored merged checkpoint"),Story->CurrentBeat,FName("Choice"));
+			FinishLine();
+			Test->TestTrue(TEXT("Duty response"),Story->Choose(0));
+			Test->TestEqual(TEXT("Roster ending"),Story->CurrentBeat,FName("Roster"));
+			Advance();
+			break;
+		case 62:
+			if (!Test->TestTrue(TEXT("Final return to title"),!Story)) return true;
+			Test->TestTrue(TEXT("Load first route across launches"),Library->LoadSlot(EAdventureRecordType::Manual,2));
+			break;
+		case 63:
+		{
+			if (!VerifyMorning(1)) return true;
+			const auto Matches = Library->SnapshotsFor("MorningPier","Choice");
+			if (!Test->TestTrue(TEXT("Independent merged snapshots"),Matches.Num()>=2)) return true;
+			Test->TestTrue(TEXT("Prioritize current run"), Library->Archive->Checkpoints[Matches[0]].RunId==Story->GetState().RunId);
+			const int32* Other = Matches.FindByPredicate([&](int32 I)
+			{
+				return Library->Archive->Checkpoints[I].Snapshot.Variables.FindRef("Power")==2;
+			});
+			if (!Test->TestTrue(TEXT("Other branch available"),Other!=nullptr)) return true;
+			BeforeReplay=Library->MostRecent().SavedAt;
+			Test->TestTrue(TEXT("Choose alternate snapshot"),Library->ReplayCheckpoint(*Other));
+			break;
+		}
+		case 64:
+			if (!VerifyMorning(2)) return true;
+			Test->TestTrue(TEXT("Cross-map replay"),Library->ReplayCheckpoint(Library->SnapshotsFor("LastLight","Choice")[0]));
+			break;
+		case 65:
+			Test->TestTrue(TEXT("Restored first chapter from second"),Story && Story->CurrentBeat=="Choice" && Library->Chapter==Book);
+			Test->TestTrue(TEXT("Continue still preserved"),Library->MostRecent().SavedAt==BeforeReplay);
 			return true;
 		case 21:
 			Test->TestFalse(TEXT("Protect existing"),Library->SaveSlot(EAdventureRecordType::Manual,0));
@@ -664,6 +788,7 @@ public:
 		case 22:
 			Test->TestTrue(TEXT("Store damaged slot"),UGameplayStatics::SaveDataToSlot({1,2,3,4,5},Library->SlotName(EAdventureRecordType::Manual,1),0));
 			Test->TestFalse(TEXT("Reject corrupt load"),Library->LoadSlot(EAdventureRecordType::Manual,1));
+			Test->TestFalse(TEXT("Refuse to overwrite damaged slot"), Library->SaveSlot(EAdventureRecordType::Manual,1,true));
 			Test->TestTrue(TEXT("Corrupt slot labeled"),!Library->Find(EAdventureRecordType::Manual,1)->Error.IsEmpty());
 			Test->TestTrue(TEXT("Continue ignores corruption"),Library->MostRecent().Type==EAdventureRecordType::Manual && Library->MostRecent().Index==0);
 			PC->Open(EAdventureScreen::Load);
@@ -731,8 +856,96 @@ public:
 			LongDialogue->CloseDialogue();
 			LongDialogue.Reset();
 			Menu->SetVisibility(ESlateVisibility::SelfHitTestInvisible);
-			return true;
+			PC->Open(EAdventureScreen::Play);
+			CheckMenu(EAdventureScreen::History);
+			CheckMenu(EAdventureScreen::Routes);
+			CheckMenu(EAdventureScreen::Save);
+			CheckMenu(EAdventureScreen::Load);
+			Advance();
+			Advance();
+			break;
 		}
+		case 46:
+			if (!VerifyMorning(1)) return true;
+			Test->TestTrue(TEXT("Entry camera moving"), Story->ExportState().bPlaying);
+			PC->Open(EAdventureScreen::Pause);
+			Morning = Story->ExportState();
+			After = Now + 1.5;
+			break;
+		case 47:
+			Test->TestEqual(TEXT("Morning camera paused"),Story->ExportState().Frame,Morning.Frame);
+			PC->Back();
+			CameraStart = PC->GetViewTarget()->GetActorLocation();
+			FinishLine();
+			Shot(TEXT("MorningPier"));
+			After = Now + .75;
+			break;
+		case 48:
+			Test->TestTrue(TEXT("Sequencer moves the camera"),FVector::Distance(CameraStart,PC->GetViewTarget()->GetActorLocation())>1);
+			Advance();
+			Advance();
+			Advance();
+			Advance();
+			FinishLine();
+			Test->TestEqual(TEXT("Convergence"),Story->CurrentBeat,FName("Choice"));
+			Step=55;
+			break;
+		case 55:
+			Step=49;
+			Test->TestTrue(TEXT("Separate first route save"), Library->SaveSlot(EAdventureRecordType::Manual,2));
+			break;
+		case 49:
+			BeforeReplay = Library->MostRecent().SavedAt;
+			Test->TestTrue(TEXT("Cross chapter replay"),Library->ReplayCheckpoint(Library->SnapshotsFor("LastLight","Choice")[0]));
+			break;
+		case 50:
+			if (!Test->TestTrue(TEXT("Temporary run"),Story && Library->IsReplaying() && Story->GetState().RunId!=Morning.RunId)) return true;
+			FinishLine();
+			Story->Choose(1);
+			Advance();
+			Advance();
+			Advance();
+			break;
+		case 51:
+			if (PC->GetWorld()->GetTimeSeconds()<1.5) { Step=51; return false; }
+			if (!VerifyMorning(2)) return true;
+			FinishLine();
+			Shot(TEXT("MorningDuty"));
+			Step=56;
+			break;
+		case 56:
+			Step=52;
+			Advance();
+			Advance();
+			Advance();
+			Advance();
+			FinishLine();
+			Test->TestFalse(TEXT("No quick save during replay"), Library->SaveSlot(EAdventureRecordType::Quick));
+			Test->TestFalse(TEXT("No overwrite during replay"), Library->SaveSlot(EAdventureRecordType::Manual,0,true));
+			Test->TestTrue(TEXT("Rejected saves preserve continuation"),Library->IsReplaying() && Library->MostRecent().SavedAt==BeforeReplay);
+			Test->TestTrue(TEXT("Manual promotion requested"),Library->SaveSlot(EAdventureRecordType::Manual,3));
+			Test->TestTrue(TEXT("Still temporary until written"),Library->IsReplaying());
+			break;
+		case 52:
+			Test->TestTrue(TEXT("Successful promotion"),!Library->IsReplaying() && Library->MostRecent().Index==3 &&
+				Library->MostRecent().Type==EAdventureRecordType::Manual);
+			Test->TestTrue(TEXT("Keep Echo for next launch"), Library->LoadSlot(EAdventureRecordType::Manual,0));
+			break;
+		case 53:
+			Test->TestTrue(TEXT("Restore Echo as continue target"), Library->SaveSlot(EAdventureRecordType::Manual,0,true));
+			break;
+		case 54:
+			Test->TestTrue(TEXT("Both chapters persisted"), Library->Progress->Chapters.Num()==2);
+			Library->Flush();
+			{
+				// Exercise startup recovery in the second process in this disposable profile.
+				const FString Name = Library->Game->SlotPrefix + TEXT("_Progress");
+				TArray<uint8> Bytes;
+				Test->TestTrue(TEXT("Create recovery fixture"), UGameplayStatics::LoadDataFromSlot(Bytes,Name,0) &&
+					UGameplayStatics::SaveDataToSlot(Bytes,Name+TEXT("_Backup"),0) &&
+					UGameplayStatics::SaveDataToSlot({1,2,3,4,5},Name,0));
+			}
+			return true;
 		}
 		return false;
 	}
