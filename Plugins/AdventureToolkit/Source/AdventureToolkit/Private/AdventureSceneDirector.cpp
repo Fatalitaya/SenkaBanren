@@ -98,7 +98,15 @@ ULevelSequencePlayer* AAdventureSceneDirector::Present(const FAdventureBeat& Bea
 		if (bRestore ? State.bPlaying : Beat.Cue == EAdventureCue::PlayFromFrame) Player->Play();
 	}
 	for (const auto& Member : Definition->CastMembers) if (Member) Pose(*Member, State, Mode);
-	for (const auto& Pair : Objects) if (Pair.Value) Pair.Value->SetActorHiddenInGame(State.World.FindRef(Pair.Key) == 0);
+	for (const auto& Pair : Objects)
+	{
+		if (!Pair.Value) continue;
+		const bool bObjectHidden = State.World.FindRef(Pair.Key) == 0;
+		Pair.Value->SetActorHiddenInGame(bObjectHidden);
+		TArray<AActor*> Attachments;
+		Pair.Value->GetAttachedActors(Attachments, true, true);
+		for (auto* Child : Attachments) Child->SetActorHiddenInGame(bObjectHidden);
+	}
 	if (Mode == EAdventurePlayback::Play)
 		if (auto* Sound = Beat.Sound.LoadSynchronous()) UGameplayStatics::PlaySound2D(this, Sound);
 	return Player;
