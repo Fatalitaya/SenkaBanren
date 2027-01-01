@@ -1,6 +1,9 @@
 #include "AdventureRoutes.h"
 
 #include "AdventureGameMode.h"
+#include "AdventureStorySubsystem.h"
+#include "AdventureGameInstance.h"
+#include "Components/HorizontalBox.h"
 #include "AdventureMenuWidget.h"
 #include "Components/Button.h"
 #include "Components/CanvasPanel.h"
@@ -277,7 +280,7 @@ int32 AAdventurePlayerController::RouteNeighbor(int32 Direction, bool bHorizonta
 {
 	// The graph's traversal order differs from its screen layout at forks and merges.
 	const auto* From = Cast<UCanvasPanelSlot>(Items[Selected]->Slot);
-	if (!From) return Direction < 0 ? FMath::Max(0, Items.Num()-2) : 0;
+	if (!From) return (Selected + Direction + Items.Num()) % Items.Num();
 	int32 Best = !bHorizontal && Direction > 0 ? Items.Num()-1 : Selected;
 	double Distance = TNumericLimits<double>::Max();
 	for (int32 I = 0; I < Items.Num(); ++I)
@@ -310,8 +313,16 @@ void AAdventurePlayerController::RevealRoute(UAdventureControlWidget* Row)
 void AAdventurePlayerController::DrawRoutes(bool bKeepFocus)
 {
 	using namespace AdventureRoutes;
-	const auto& Book = *Library->Chapter;
-	const auto Chart = AdventureRoutes::Build(Book, *Library->Progress, Story ? &Story->GetState() : nullptr);
+	const auto* Requested = Library->Journey->Book(RouteChapter);
+	const auto& Book = Requested ? *Requested : *Library->Chapter;
+	const bool bCurrentChapter = &Book == Library->Chapter;
+	auto* View = Library->Progress.Get();
+	if (!bCurrentChapter)
+	{
+		View = NewObject<UAdventureProgress>();
+		Library->PopulateView(*View, Book.GetChapterId());
+	}
+	const auto Chart = AdventureRoutes::Build(Book, *View, bCurrentChapter && Story ? &Story->GetState() : nullptr);
 	Menu->Heading->SetText(FText::FromString(TEXT("剧情路线    /    ") + Book.Title.ToString()));
 	Menu->Notes->SetText(FText::FromString(FString::Printf(
 		TEXT("已解锁结局 %d / %d     青色线表示本轮路线，虚线表示尚无记录。选择标有「回放」的节点可重玩。"), Chart.Unlocked, Chart.Endings)));
@@ -341,12 +352,15 @@ void AAdventurePlayerController::DrawRoutes(bool bKeepFocus)
 		TFunction<void()> Replay;
 		if (Node.bReplay)
 		{
-			Replay = [this, Id = Node.Id, Title = Node.Title]()
+			Replay = [this, Id = Node.Id]()
 			{
-				Ask(FString::Printf(TEXT("从「%s」重玩？"), *Title), [this, Id]()
+				const auto Matches = Library->SnapshotsFor(RouteChapter, Id);
+				if (Matches.Num() == 1) PromptReplay(Matches[0]);
+				else if (Matches.Num() > 1)
 				{
-					if (!Library->Replay(Id)) Toast(TEXT("无法恢复该节点"));
-				});
+					SnapshotNode = Id;
+					Open(EAdventureScreen::Snapshots);
+				}
 			};
 		}
 		FString Detail = Node.Type;
@@ -397,6 +411,51 @@ void AAdventurePlayerController::DrawRoutes(bool bKeepFocus)
 		Slot->SetPosition(FVector2D(Pos.X - 12, Pos.Y - 56));
 		Slot->SetSize(FVector2D(CardSize.X + 24, 54));
 	}
+	if (const auto* Campaign = Library->Game->Campaign.Get())
+	{
+		for (const auto& Entry : Campaign->Chapters)
+		{
+			if (Entry.ChapterId == RouteChapter || !Library->Progress->Chapters.Contains(Entry.ChapterId)) continue;
+			if (const auto* Other = Entry.Chapter.LoadSynchronous())
+				Add(Menu->Footer, Other->Title.ToString(), [this, Id = Entry.ChapterId]() { RouteChapter = Id; Draw(); });
+		}
+	}
 	if (!bKeepFocus && CurrentRow) RevealRoute(CurrentRow);
 	else if (Items.IsValidIndex(Selected)) RevealRoute(Items[Selected]);
+}
+
+void AAdventurePlayerController::PromptReplay(int32 Index)
+{
+	const auto& Point = Library->Archive->Checkpoints[Index];
+	const auto* Book = Library->Journey->Book(Point.Node.ChapterId);
+	const auto& Beat = Book->Beats.FindChecked(Point.Node.BeatId);
+	const auto Title = Beat.RouteTitle.IsEmpty() ? Beat.Line : Beat.RouteTitle;
+	Ask(FString::Printf(TEXT("从「%s」重玩？"), *Title.ToString()), [this, Index]()
+	{
+		if (!Library->ReplayCheckpoint(Index)) Toast(TEXT("无法恢复该节点"));
+	});
+}
+
+void AAdventurePlayerController::DrawSnapshots()
+{
+	Menu->Heading->SetText(FText::FromString(TEXT("选择回放记录")));
+	Menu->Notes->SetText(FText::FromString(TEXT("回放时暂停自动和快速存档。另存到空白槽位即可保留新路线。")));
+	for (const int32 Index : Library->SnapshotsFor(RouteChapter, SnapshotNode))
+	{
+		const auto& Point = Library->Archive->Checkpoints[Index];
+		const auto& State = Point.Snapshot;
+		FString ChoiceLabel;
+		if (!State.DecisionHistory.IsEmpty())
+		{
+			const auto& Last = State.DecisionHistory.Last();
+			if (const auto* Book = Library->Journey->Book(Last.Source.ChapterId))
+				if (const auto* Beat = Book->Beats.Find(Last.Source.BeatId))
+					for (const auto& Choice : Beat->Choices)
+						if (Choice.ChoiceId == Last.ChoiceId) ChoiceLabel = Choice.Label.ToString();
+		}
+		const FString Label = FString::Printf(TEXT("%s %s  ·  第 %d 次到达"),
+			Point.RunId == Library->Journey->RunId() ? TEXT("本轮") : TEXT("周目"),
+			*Point.RunId.ToString().Left(6), Point.Visit);
+		Add(Menu->Rows, Label, [this, Index]() { PromptReplay(Index); }, ChoiceLabel);
+	}
 }

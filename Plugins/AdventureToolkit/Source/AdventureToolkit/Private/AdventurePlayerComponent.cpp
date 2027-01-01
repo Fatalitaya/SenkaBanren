@@ -1,6 +1,8 @@
 #include "AdventurePlayerComponent.h"
 
 #include "AdventureDialogueWidget.h"
+#include "AdventureSceneDirector.h"
+#include "AdventureStorySubsystem.h"
 #include "GameFramework/PlayerController.h"
 #include "LevelSequencePlayer.h"
 
@@ -31,6 +33,15 @@ bool UAdventurePlayerComponent::ShowDialogue(APlayerController* Controller, UAdv
 UAdventurePlayerComponent::UAdventurePlayerComponent()
 {
 	PrimaryComponentTick.bCanEverTick = true;
+	bWantsInitializeComponent = true;
+}
+
+void UAdventurePlayerComponent::InitializeComponent()
+{
+	Super::InitializeComponent();
+	if (!GetOwner() || GetOwner()->GetLevel() != GetWorld()->PersistentLevel) return;
+	if (auto* Journey = UGameInstance::GetSubsystem<UAdventureStorySubsystem>(GetWorld()->GetGameInstance()))
+		Journey->RegisterLegacy(this);
 }
 
 bool UAdventurePlayerComponent::Open(APlayerController* Controller, UAdventureChapter* Chapter,
@@ -55,7 +66,7 @@ bool UAdventurePlayerComponent::Open(APlayerController* Controller, UAdventureCh
 	for (const auto& Pair : Chapter->Beats)
 	{
 		MaxChoices = FMath::Max(MaxChoices, Pair.Value.Choices.Num());
-		if (!CanPlayCue(Pair.Value, SequencePlayer))
+		if (Director.IsValid() ? !Director->Supports(Pair.Value) : !CanPlayCue(Pair.Value, SequencePlayer))
 		{
 			UE_LOG(LogTemp, Warning, TEXT("Check the sequence player and frame for beat %s."), *Pair.Key.ToString());
 			return false;
@@ -147,6 +158,7 @@ bool UAdventurePlayerComponent::GetCurrentBeat(FAdventureBeat& OutBeat) const
 FAdventureState UAdventurePlayerComponent::ExportState() const
 {
 	FAdventureState Result = Progress;
+	if (Director.IsValid()) Director->Capture(Result);
 	if (Player)
 	{
 		Result.bHasSequence = true;
@@ -177,6 +189,7 @@ void UAdventurePlayerComponent::SetReadingPaused(bool bPause)
 {
 	if (bReadingPaused == bPause) return;
 	bReadingPaused = bPause;
+	if (Director.IsValid()) Director->PauseCharacters(bPause);
 	if (Player)
 	{
 		if (bPause)
@@ -234,7 +247,7 @@ void UAdventurePlayerComponent::TickComponent(float DeltaTime, ELevelTick TickTy
 	}
 }
 
-void UAdventurePlayerComponent::Reveal(int32 Count)
+void UAdventurePlayerComponent::Reveal(int32 Count, bool bNotify)
 {
 	Progress.VisibleCharacters = FMath::Clamp(Count, 0, FullLine.Len());
 	bLineComplete = Progress.VisibleCharacters == FullLine.Len();
@@ -243,7 +256,7 @@ void UAdventurePlayerComponent::Reveal(int32 Count)
 	{
 		Elapsed = 0;
 		ReadNodes.Add(CurrentBeat);
-		OnLineRead.Broadcast();
+		if (bNotify) OnLineRead.Broadcast();
 	}
 }
 
@@ -285,7 +298,12 @@ void UAdventurePlayerComponent::Enter(FName Id, const FAdventureState* Restore)
 	else FAdventureStorySession::Enter(Progress, *ActiveChapter, Id, HistoryLimit);
 	const FAdventureBeat Beat = FAdventureStorySession::Evaluate(*ActiveChapter, Progress);
 	FullLine = Beat.Line.ToString();
-	if (Player && (Restore || Beat.Cue != EAdventureCue::None))
+	if (Director.IsValid() && Panel)
+	{
+		const auto Mode = Restore ? EAdventurePlayback::Restore : bFastForward ? EAdventurePlayback::Skip : EAdventurePlayback::Play;
+		Player = Director->Present(Beat, Progress, Mode);
+	}
+	else if (Player && (Restore || Beat.Cue != EAdventureCue::None))
 	{
 		Player->Pause();
 		const auto Frame = FFrameTime::FromDecimal(Restore ? Restore->Frame : Beat.SequenceFrame);
@@ -297,7 +315,7 @@ void UAdventurePlayerComponent::Enter(FName Id, const FAdventureState* Restore)
 	if (!Beat.Choices.IsEmpty()) bAutoRead = bFastForward = false;
 	Elapsed = 0;
 	if (Panel) Panel->Present(this, Beat);
-	Reveal(!Panel || Speed == 0 ? FullLine.Len() : Restore ? Restore->VisibleCharacters : 0);
+	Reveal(!Panel || Speed == 0 ? FullLine.Len() : Restore ? Restore->VisibleCharacters : 0, !Restore);
 	if (!bLineComplete) Elapsed = Progress.VisibleCharacters / Speed;
 	if (!Restore) OnBeatChanged.Broadcast(Id, Beat);
 }

@@ -240,7 +240,7 @@ void UAdventureSaveSubsystem::FlushProfiles()
 {
 	if (bDirtySnapshots)
 	{
-		bDirtySnapshots = !SaveWithBackup(Archive, SnapshotName);
+		bDirtySnapshots = !SaveWithBackup(Archive.Get(), SnapshotName);
 		if (bDirtySnapshots) { Notice = TEXT("检查点保存失败"); return; }
 	}
 	if (bDirtyProgress)

@@ -13,7 +13,7 @@ class UInputMappingContext;
 class UInputAction;
 
 UENUM(BlueprintType)
-enum class EAdventureScreen : uint8 { Title, Play, Pause, Save, Load, Routes, History, Settings, Prompt, Video, SetupDisplay, SetupQuality, Restart, SetupAspect };
+enum class EAdventureScreen : uint8 { Title, Play, Pause, Save, Load, Routes, History, Settings, Prompt, Video, SetupDisplay, SetupQuality, Restart, SetupAspect, Snapshots };
 
 UCLASS()
 class ADVENTURETOOLKIT_API UAdventureLocalPlayer : public ULocalPlayer
@@ -104,6 +104,10 @@ private:
 	void DrawSetup();
 	void DrawBar();
 	void DrawSlots();
+	FName RouteChapter;
+	FName SnapshotNode;
+	void DrawSnapshots();
+	void PromptReplay(int32 Index);
 	void DrawRoutes(bool bKeepFocus);
 	FString KeyName(EAdventureKey Key) const;
 	void DrawSettings();

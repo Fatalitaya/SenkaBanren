@@ -236,6 +236,8 @@ void AAdventurePlayerController::Open(EAdventureScreen Target)
 		Page = 0;
 	}
 	if (Screen == EAdventureScreen::Play || Screen == EAdventureScreen::Pause || Screen == EAdventureScreen::Title) Origin = Screen;
+	if (Target == EAdventureScreen::Routes && Screen != EAdventureScreen::Snapshots && Screen != EAdventureScreen::Video)
+		RouteChapter = Library->Chapter->GetChapterId();
 	Screen = Target;
 	if (Story)
 	{
@@ -281,6 +283,7 @@ void AAdventurePlayerController::Back()
 	case EAdventureScreen::SetupDisplay: return;
 	case EAdventureScreen::SetupAspect: Open(EAdventureScreen::SetupDisplay); return;
 	case EAdventureScreen::SetupQuality: Open(EAdventureScreen::SetupAspect); return;
+	case EAdventureScreen::Snapshots: Open(EAdventureScreen::Routes); return;
 	case EAdventureScreen::Play: Open(EAdventureScreen::Pause); return;
 	case EAdventureScreen::Pause: Open(EAdventureScreen::Play); return;
 	case EAdventureScreen::Prompt:
@@ -335,6 +338,7 @@ void AAdventurePlayerController::Draw(bool bKeepFocus)
 	{
 		if (Screen == EAdventureScreen::Settings) DrawSettings();
 		else if (Screen == EAdventureScreen::Save || Screen == EAdventureScreen::Load) DrawSlots();
+		else if (Screen == EAdventureScreen::Snapshots) DrawSnapshots();
 		else if (Screen == EAdventureScreen::Routes) DrawRoutes(bKeepFocus);
 		else
 		{
@@ -422,7 +426,7 @@ void AAdventurePlayerController::DrawHome()
 	else
 	{
 		Menu->Kicker->SetText(Library->Chapter->Title);
-		Text(Menu->Title,TEXT("暂停"));
+		Text(Menu->Title,Library->IsReplaying() ? TEXT("回放暂停") : TEXT("暂停"));
 		Add(Box,TEXT("返回游戏"),Cancel);
 		Add(Box,TEXT("保存游戏"),[this](){ Open(EAdventureScreen::Save); });
 	}
@@ -486,7 +490,7 @@ void AAdventurePlayerController::DrawSlots()
 		}
 		else Label += Slot.bExists ? Slot.Error : TEXT("空存档");
 		TFunction<void()> Action;
-		if (bSave) Action = [this,I]()
+		if (bSave && (!Slot.bExists || (Slot.Valid() && !Library->IsReplaying()))) Action = [this,I]()
 		{
 			auto Save = [this,I]()
 			{
@@ -495,7 +499,7 @@ void AAdventurePlayerController::DrawSlots()
 			if (Library->Find(Category,I)->bExists) Ask(FString::Printf(TEXT("覆盖存档 %02d？"),I+1),Save);
 			else Save();
 		};
-		else if (Slot.Valid()) Action = [this,I]()
+		else if (!bSave && Slot.Valid()) Action = [this,I]()
 		{
 			if (!Library->LoadSlot(Category,I)) { Toast(TEXT("暂时无法读取此存档")); Draw(true); }
 		};
@@ -520,6 +524,7 @@ void AAdventurePlayerController::DrawSlots()
 	const int32 Pages = (UAdventureSaveSubsystem::Count(Category)+5)/6;
 	Text(Menu->Notes,FString::Printf(TEXT("第 %d / %d 页      %s %s     %s 删除已有存档"),Page+1,Pages,
 		*KeyName(EAdventureKey::Accept), bSave ? TEXT("保存") : TEXT("读取"), *KeyName(EAdventureKey::Space)));
+	if (bSave && Library->IsReplaying()) Text(Menu->Notes,TEXT("回放中 · 另存到空白槽位后将从此路线继续游戏"));
 	if (Pages > 1)
 	{
 		Add(Menu->Footer,TEXT("上一页"),[this,Pages](){ Page=(Page+Pages-1)%Pages; Draw(); });

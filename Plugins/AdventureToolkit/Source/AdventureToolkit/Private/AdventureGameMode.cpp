@@ -10,7 +10,8 @@
 #include "Components/ScrollBox.h"
 #include "Components/TextBlock.h"
 #include "Components/VerticalBox.h"
-#include "EngineUtils.h"
+#include "AdventureStorySubsystem.h"
+#include "AdventureCampaign.h"
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Framework/Application/SlateApplication.h"
@@ -75,7 +76,15 @@ void AAdventurePlayerController::BeginPlay()
 	const auto* Game = Library->Game.Get();
 	const FString Map = UGameplayStatics::GetCurrentLevelName(this,true);
 	const bool bTitle = Map == Game->TitleMap.ToSoftObjectPath().GetAssetName();
-	if (!bTitle && Map != Game->StoryMap.ToSoftObjectPath().GetAssetName()) return;
+	if (!bTitle && Map != Game->StoryMap.ToSoftObjectPath().GetAssetName())
+	{
+		bool bStoryMap = false;
+		if (Game->Campaign)
+			for (const auto& Entry : Game->Campaign->Chapters)
+				for (const auto& Scene : Entry.Scenes)
+					if (Scene && Scene->Map.ToSoftObjectPath().GetAssetName() == Map) bStoryMap = true;
+		if (!bStoryMap) return;
+	}
 
 	Library->OnSettingsApplied.AddUniqueDynamic(this,&AAdventurePlayerController::BindKeys);
 	Library->OnSaved.AddUniqueDynamic(this,&AAdventurePlayerController::Saved);
@@ -87,21 +96,16 @@ void AAdventurePlayerController::BeginPlay()
 	BindKeys();
 	if (bTitle)
 	{
+		Library->SelectChapter(Library->Journey->FirstChapter());
 		Open(Library->ApplyRendererFallback() ? EAdventureScreen::Restart : EAdventureScreen::Title);
 		return;
 	}
 
-	for (TActorIterator<AActor> It(GetWorld()); It && !Story; ++It)
-		Story = It->FindComponentByClass<UAdventurePlayerComponent>();
-	auto* Film = Game->Sequence.Get();
-	FMovieSceneSequencePlaybackSettings Playback;
-	Playback.bPauseAtEnd = true;
-	ALevelSequenceActor* Actor = nullptr;
-	auto* Sequence = Film ? ULevelSequencePlayer::CreateLevelSequencePlayer(this,Film,Playback,Actor) : nullptr;
-	if (!Library->StartStory(this,Story,Sequence))
+	Story = Library->Journey->Bind(this);
+	if (!Story)
 	{
 		Library->Notice = TEXT("章节或存档镜头无效，无法载入");
-		UGameplayStatics::OpenLevelBySoftObjectPtr(this,Library->Game->TitleMap);
+		Library->Journey->Title();
 		return;
 	}
 	Story->OnHistoryRequested.AddUniqueDynamic(this,&AAdventurePlayerController::History);
@@ -250,7 +254,8 @@ void AAdventurePlayerController::Press(EAdventureKey Key)
 	case EAdventureKey::Hide:
 	case EAdventureKey::Middle: HideUI(); break;
 	case EAdventureKey::QuickSave:
-		if (!Library->SaveSlot(EAdventureRecordType::Quick)) Toast(TEXT("快速保存失败"));
+		if (Library->IsReplaying()) Toast(TEXT("回放中，请另存到空白手动槽位"));
+		else if (!Library->SaveSlot(EAdventureRecordType::Quick)) Toast(TEXT("快速保存失败"));
 		break;
 	case EAdventureKey::QuickLoad:
 		if (!Library->LoadSlot(EAdventureRecordType::Quick,Library->Latest(EAdventureRecordType::Quick)))
@@ -327,11 +332,12 @@ void AAdventurePlayerController::History()
 
 void AAdventurePlayerController::EndStory()
 {
-	UGameplayStatics::OpenLevelBySoftObjectPtr(this,Library->Game->TitleMap);
+	Library->Journey->Finish(Story->GetCompletedState());
 }
 
 void AAdventurePlayerController::ReturnToTitle()
 {
+	if (Library->IsReplaying()) { Library->Journey->Title(); return; }
 	bReturnAfterSave = Library->SaveSlot(EAdventureRecordType::Auto);
 	if (!bReturnAfterSave) Toast(TEXT("未能自动保存"));
 	else Toast(TEXT("正在保存…"));
@@ -342,7 +348,7 @@ void AAdventurePlayerController::Saved(EAdventureRecordType Type,int32 Index,boo
 	if (bReturnAfterSave && !Library->IsSaving())
 	{
 		bReturnAfterSave = false;
-		if (bSuccess) { EndStory(); return; }
+		if (bSuccess) { Library->Journey->Title(); return; }
 	}
 	if (!bSuccess) Toast(TEXT("保存失败，请检查磁盘空间"));
 	else if (Type == EAdventureRecordType::Quick) Toast(FString::Printf(TEXT("已快速保存  ·  %02d"),Index+1));

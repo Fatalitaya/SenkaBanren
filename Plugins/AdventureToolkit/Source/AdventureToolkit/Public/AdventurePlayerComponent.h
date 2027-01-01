@@ -94,6 +94,8 @@ public:
 	virtual void TickComponent(float DeltaTime, ELevelTick TickType, FActorComponentTickFunction* TickFunction) override;
 	UAdventurePlayerComponent();
 
+	virtual void InitializeComponent() override;
+	TWeakObjectPtr<class AAdventureSceneDirector> Director;
 	virtual void EndPlay(const EEndPlayReason::Type Reason) override;
 
 private:
@@ -120,7 +122,7 @@ private:
 	bool Step(int32 ChoiceIndex);
 	bool Open(APlayerController* Controller, UAdventureChapter* Chapter, ULevelSequencePlayer* SequencePlayer, FName Entry, const FAdventureState* Restore);
 	void Enter(FName Id, const FAdventureState* Restore = nullptr);
-	void Reveal(int32 Count);
+	void Reveal(int32 Count, bool bNotify = true);
 	UPROPERTY(Transient) FAdventureState Progress;
 	FString FullLine;
 	float Speed = 0;
