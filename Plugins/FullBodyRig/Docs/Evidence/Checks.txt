@@ -1,0 +1,160 @@
+[ScanFinalA]
+Test Completed. Result={Success} Name={Samples} Path={Plugins.FullBodyRig.Editor.Samples}
+PoseLab Sphene 6337 samples, step 0.000000 mm pole 0.000011 mm repeat 0.000000 mm over 678 poses
+PoseLab Yshtola 6337 samples, step 0.000000 mm pole 0.000012 mm repeat 0.000000 mm over 678 poses
+
+[ScanFinalB]
+Test Completed. Result={Success} Name={Samples} Path={Plugins.FullBodyRig.Editor.Samples}
+PoseLab Sphene 6337 samples, step 0.000000 mm pole 0.000011 mm repeat 0.000000 mm over 678 poses
+PoseLab Yshtola 6337 samples, step 0.000000 mm pole 0.000012 mm repeat 0.000000 mm over 678 poses
+
+[QA5]
+Test Completed. Result={Success} Name={Samples} Path={Plugins.FullBodyRig.Editor.Samples}
+Test Completed. Result={Success} Name={Viewport} Path={Plugins.FullBodyRig.Editor.Viewport}
+PoseLab step Sphene delta X=0.000 Y=0.000 Z=18.000 platform=18.000 surface=18.000 rig=18.000 bone=X=0.000 Y=-0.000 Z=18.000
+PoseLab preview QA5_Sphene_Fast 1920x1080 n=240 median=13.870 ms p95=15.963 ms medianFPS=72.10 surface=2.819 ms wrist=31.11 cm peak=0.00008 mm
+PoseLab step Sphene delta X=0.000 Y=0.000 Z=18.000 platform=18.000 surface=18.000 rig=18.000 bone=X=0.000 Y=-0.000 Z=18.000
+PoseLab preview QA5_Sphene_Full 1920x1080 n=240 median=19.816 ms p95=21.846 ms medianFPS=50.46 surface=10.466 ms wrist=31.11 cm peak=0.00008 mm
+PoseLab step Yshtola delta X=-0.000 Y=-0.000 Z=18.000 platform=18.000 surface=18.000 rig=18.000 bone=X=0.000 Y=0.000 Z=18.000
+PoseLab preview QA5_Yshtola_Fast 1920x1080 n=240 median=12.120 ms p95=13.251 ms medianFPS=82.51 surface=2.556 ms wrist=31.11 cm peak=0.00008 mm
+PoseLab step Yshtola delta X=-0.000 Y=-0.000 Z=18.000 platform=18.000 surface=18.000 rig=18.000 bone=X=0.000 Y=0.000 Z=18.000
+PoseLab preview QA5_Yshtola_Full 1920x1080 n=240 median=14.183 ms p95=15.674 ms medianFPS=70.51 surface=3.950 ms wrist=31.11 cm peak=0.00008 mm
+PoseLab PIE actor 0 frames=293 wrist=42.0889 cm sparse=35
+PoseLab PIE actor 1 frames=293 wrist=42.0889 cm sparse=33
+Test Completed. Result={Success} Name={Workflow} Path={Plugins.FullBodyRig.Editor.Workflow}
+PoseLab source -58.656913,14.376293,99.809239|-22.352595,-70.217078,29.331041|1.000000,1.000000,1.000000 created -58.656913,14.376293,99.809239|-22.352595,-70.217078,29.331041|1.000000,1.000000,1.000000 rig -58.656913,14.376293,99.809239|-22.352595,-70.217078,29.331041|1.000000,1.000000,1.000000
+PoseLab flags initial / animation / restored update 1 1 1 tick 0 0 0
+Test Completed. Result={Success} Name={Match} Path={Plugins.FullBodyRig.Pose.Match}
+PoseLab match Sphene layered=0 peak 0.000000 mm, 0.000002 deg, length 0.000000 cm
+PoseLab match Sphene layered=1 peak 0.000000 mm, 0.000002 deg, length 0.000000 cm
+PoseLab match Yshtola layered=0 peak 0.000000 mm, 0.000000 deg, length 0.000000 cm
+PoseLab match Yshtola layered=1 peak 0.000000 mm, 0.000000 deg, length 0.000000 cm
+Test Completed. Result={Success} Name={Platform} Path={Plugins.FullBodyRig.Pose.Platform}
+PoseLab Sphene platform switches and reuse layered=0 peak 0.067128 mm
+PoseLab Sphene platform switches and reuse layered=1 peak 0.000054 mm
+PoseLab Yshtola platform switches and reuse layered=0 peak 0.069621 mm
+PoseLab Yshtola platform switches and reuse layered=1 peak 0.000053 mm
+Test Completed. Result={Success} Name={Reach} Path={Plugins.FullBodyRig.Pose.Reach}
+Test Completed. Result={Success} Name={Transfer} Path={Plugins.FullBodyRig.Pose.Transfer}
+Test Completed. Result={Success} Name={SelfContact} Path={Plugins.FullBodyRig.SelfContact}
+Test Completed. Result={Success} Name={Surface} Path={Plugins.FullBodyRig.Surface}
+Test Completed. Result={Success} Name={Swing} Path={Plugins.FullBodyRig.Swing}
+
+[ReopenQA5]
+Test Completed. Result={Success} Name={Workflow} Path={Plugins.FullBodyRig.Editor.Workflow}
+PoseLab reopen hand -58.656914,17.376293,104.809242|-22.352596,-70.217079,29.331041|1.000000,1.000000,1.000000 expected -58.656914,17.376293,104.809242|-22.352596,-70.217079,29.331041|1.000000,1.000000,1.000000
+
+[Game5]
+Test Completed. Result={Success} Name={SkeletalMesh} Path={Plugins.FullBodyRig.SkeletalMesh}
+
+[WinSeq24]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=43.855 cm max_sparse_samples=35
+PoseLab actor 1 wrist_range=43.855 cm max_sparse_samples=33
+PoseLab result WinSeq24 1920x1080 n=192 actors=2 mode=Full fixed=24 median=16.745 ms p95=18.909 ms medianFPS=59.72 surface=14.995 ms
+PoseLab check WinSeq24 PASS
+
+[WinSeq60]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=44.598 cm max_sparse_samples=35
+PoseLab actor 1 wrist_range=44.598 cm max_sparse_samples=33
+PoseLab result WinSeq60 1920x1080 n=480 actors=2 mode=Full fixed=60 median=16.661 ms p95=18.278 ms medianFPS=60.02 surface=14.915 ms
+PoseLab check WinSeq60 PASS
+
+[WinFastS]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 0 wrist_range=194.995 cm max_sparse_samples=162
+PoseLab result WinFastS 1920x1080 n=300 actors=1 mode=Fast fixed=0 median=16.650 ms p95=17.799 ms medianFPS=60.06 surface=3.709 ms
+PoseLab check WinFastS PASS
+
+[WinFullS]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 0 wrist_range=194.976 cm max_sparse_samples=162
+PoseLab result WinFullS 1920x1080 n=300 actors=1 mode=Full fixed=0 median=16.684 ms p95=18.107 ms medianFPS=59.94 surface=11.752 ms
+PoseLab check WinFullS PASS
+
+[WinFastY]
+PoseLab actor 0 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=202.057 cm max_sparse_samples=170
+PoseLab result WinFastY 1920x1080 n=300 actors=1 mode=Fast fixed=0 median=16.638 ms p95=17.438 ms medianFPS=60.10 surface=3.154 ms
+PoseLab check WinFastY PASS
+
+[WinFullY]
+PoseLab actor 0 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=202.080 cm max_sparse_samples=170
+PoseLab result WinFullY 1920x1080 n=300 actors=1 mode=Full fixed=0 median=16.661 ms p95=17.331 ms medianFPS=60.02 surface=4.502 ms
+PoseLab check WinFullY PASS
+
+[WinDance4Off]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 2 Sphene vertices=14651 morphs=4
+PoseLab actor 3 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=194.983 cm max_sparse_samples=162
+PoseLab actor 1 wrist_range=202.057 cm max_sparse_samples=170
+PoseLab actor 2 wrist_range=195.018 cm max_sparse_samples=162
+PoseLab actor 3 wrist_range=202.047 cm max_sparse_samples=170
+PoseLab result WinDance4Off 1920x1080 n=300 actors=4 mode=Off fixed=0 median=16.563 ms p95=17.895 ms medianFPS=60.38 surface=4.615 ms
+PoseLab check WinDance4Off PASS
+
+[WinDance4Fast]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 2 Sphene vertices=14651 morphs=4
+PoseLab actor 3 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=195.012 cm max_sparse_samples=162
+PoseLab actor 1 wrist_range=202.079 cm max_sparse_samples=170
+PoseLab actor 2 wrist_range=194.989 cm max_sparse_samples=162
+PoseLab actor 3 wrist_range=202.058 cm max_sparse_samples=170
+PoseLab result WinDance4Fast 1920x1080 n=300 actors=4 mode=Fast fixed=0 median=16.677 ms p95=17.720 ms medianFPS=59.96 surface=14.016 ms
+PoseLab check WinDance4Fast PASS
+
+[WinDance4Full]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 2 Sphene vertices=14651 morphs=4
+PoseLab actor 3 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=194.949 cm max_sparse_samples=162
+PoseLab actor 1 wrist_range=202.037 cm max_sparse_samples=170
+PoseLab actor 2 wrist_range=195.049 cm max_sparse_samples=162
+PoseLab actor 3 wrist_range=202.056 cm max_sparse_samples=170
+PoseLab result WinDance4Full 1920x1080 n=300 actors=4 mode=Full fixed=0 median=34.293 ms p95=36.140 ms medianFPS=29.16 surface=33.067 ms
+PoseLab check WinDance4Full PASS
+
+[WinFall4Off]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 2 Sphene vertices=14651 morphs=4
+PoseLab actor 3 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=175.819 cm max_sparse_samples=162
+PoseLab actor 1 wrist_range=165.378 cm max_sparse_samples=170
+PoseLab actor 2 wrist_range=175.735 cm max_sparse_samples=162
+PoseLab actor 3 wrist_range=165.567 cm max_sparse_samples=170
+PoseLab result WinFall4Off 1920x1080 n=300 actors=4 mode=Off fixed=0 median=16.644 ms p95=17.269 ms medianFPS=60.08 surface=4.380 ms
+PoseLab check WinFall4Off PASS
+
+[WinFall4Fast]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 2 Sphene vertices=14651 morphs=4
+PoseLab actor 3 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=175.734 cm max_sparse_samples=162
+PoseLab actor 1 wrist_range=165.699 cm max_sparse_samples=170
+PoseLab actor 2 wrist_range=175.595 cm max_sparse_samples=162
+PoseLab actor 3 wrist_range=165.501 cm max_sparse_samples=170
+PoseLab result WinFall4Fast 1920x1080 n=300 actors=4 mode=Fast fixed=0 median=16.649 ms p95=17.739 ms medianFPS=60.07 surface=13.314 ms
+PoseLab check WinFall4Fast PASS
+
+[WinFall4Full]
+PoseLab actor 0 Sphene vertices=14651 morphs=4
+PoseLab actor 1 Yshtola vertices=9138 morphs=30
+PoseLab actor 2 Sphene vertices=14651 morphs=4
+PoseLab actor 3 Yshtola vertices=9138 morphs=30
+PoseLab actor 0 wrist_range=175.815 cm max_sparse_samples=162
+PoseLab actor 1 wrist_range=165.580 cm max_sparse_samples=170
+PoseLab actor 2 wrist_range=175.615 cm max_sparse_samples=162
+PoseLab actor 3 wrist_range=165.600 cm max_sparse_samples=170
+PoseLab result WinFall4Full 1920x1080 n=300 actors=4 mode=Full fixed=0 median=36.683 ms p95=39.793 ms medianFPS=27.26 surface=35.438 ms
+PoseLab check WinFall4Full PASS

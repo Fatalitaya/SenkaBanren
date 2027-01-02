@@ -1,12 +1,25 @@
 {
 	"FileVersion": 3,
-	"Version": 1,
-	"VersionName": "0.1.0",
+	"Version": 2,
+	"VersionName": "0.2.0",
 	"FriendlyName": "Full Body Rig",
-	"Description": "Drive baked joint correctives and skin indentations on native skeletal meshes.",
+	"Description": "Drive joint correctives, skin contacts and secondary bone motion on skeletal meshes.",
 	"Category": "Animation",
 	"CanContainContent": false,
 	"Plugins": [
+		{
+			"Name": "LevelSequenceEditor",
+			"Enabled": true,
+			"TargetAllowList": ["Editor"]
+		},
+		{
+			"Name": "ControlRig",
+			"Enabled": true
+		},
+		{
+			"Name": "RigVM",
+			"Enabled": true
+		},
 		{
 			"Name": "ProceduralMeshComponent",
 			"Enabled": true
@@ -17,6 +30,16 @@
 			"Name": "FullBodyRig",
 			"Type": "Runtime",
 			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "FullBodyRigGraph",
+			"Type": "UncookedOnly",
+			"LoadingPhase": "Default"
+		},
+		{
+			"Name": "FullBodyRigEditor",
+			"Type": "Editor",
+			"LoadingPhase": "PostEngineInit"
 		}
 	]
 }

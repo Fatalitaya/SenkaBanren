@@ -12,11 +12,14 @@ namespace FullBodyRig
 		TConstArrayView<FColor> Materials;
 		TArray<FVector>& Positions;
 		TArray<FVector>& Normals;
+		TConstArrayView<EFullBodyZone> Zones = {};
+		TConstArrayView<FIntPoint> Seams = {};
+		bool bFullInspection = false;
 
 		void Solve(TConstArrayView<FFullBodyContact> Probes, bool bSelfContact, double LimitCm);
+		void UpdateNormals();
 
 	private:
-		void UpdateNormals();
 		void SolveSelfContact(TArray<FVector>& Offsets, double Radius) const;
 	};
 }
